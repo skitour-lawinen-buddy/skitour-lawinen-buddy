@@ -5,8 +5,9 @@ and you can help, with or without your own AI assistant.
 
 > ⚠️ **For information only.** The app shows the official regional avalanche bulletin and slope angles from an
 > elevation model. The bulletin covers a region, not the single slope. Slope angles come from terrain data without
-> snow and can be off by several degrees. It does not detect avalanche danger and never tells you that a slope is safe. Always make your own
-> assessment in the field, with training, equipment and the current bulletin.
+> snow. The app shows some slopes as much less steep than they are, and for some steep slopes it gives no alert at all
+> ([measured](docs/DATA_SOURCES.md#terrain)). It does not detect avalanche danger and never tells you that a slope is safe. Always make your own
+> assessment in the field, with training, equipment and the current bulletin. Alerts for steep slopes and wet snow only come with a valid bulletin.
 
 > 🧪 **New app.** It has not been proven on a real ski tour yet. Always compare it with the original bulletin and please
 > [report](../../issues/new/choose) anything that looks wrong.
@@ -94,8 +95,8 @@ Code: [MIT](LICENSE). Data stays under the licence of its publisher.
 gern auch mit dem eigenen KI-Assistenten.
 
 > ⚠️ **Nur zur Information.** Die App zeigt den amtlichen Lawinenbericht und die Hangneigung aus einem Geländemodell.
-> Der Bericht gilt für eine Region, nicht für den einzelnen Hang. Die Neigung stammt aus Geländedaten ohne Schnee und
-> kann um mehrere Grad abweichen. Die App erkennt keine Lawinengefahr und sagt nie, ob ein Hang sicher ist. Entscheide
+> Der Bericht gilt für eine Region, nicht für den einzelnen Hang. Die Neigung stammt aus Geländedaten ohne
+> Schnee. Steile Hänge zeigt die App teils deutlich zu flach an, und vor manchen warnt sie gar nicht. Die App erkennt keine Lawinengefahr und sagt nie, ob ein Hang sicher ist. Entscheide
 > selbst und vor Ort, mit Ausbildung, Ausrüstung und dem aktuellen Bericht.
 
 > 🧪 **Neue App.** Sie ist bisher nicht auf einer echten Skitour erprobt. Vergleiche sie immer mit dem Originalbericht und

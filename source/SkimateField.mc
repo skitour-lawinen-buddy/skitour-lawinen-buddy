@@ -616,7 +616,7 @@ class SkimateField extends WatchUi.DataField {
         var txt = mSlopeAhead == null ? "--" : mSlopeAhead.format("%d") + "°";
         if (mBulletin == null) {
             font = Graphics.FONT_XTINY; // ohne Bericht: ausschreiben, ein Strich allein wirkt wie „keine Gefahr“
-            txt = "Kein Bericht · " + txt;
+            txt = "Kein Bericht"; // die Neigung zeigt der Bogen, für beides ist oben im Kreis kein Platz
         }
         var tw = dc.getTextWidthInPixels(txt, font);
         var x = cx - (tile + gap + tw) / 2;

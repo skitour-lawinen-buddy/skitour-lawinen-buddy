@@ -21,7 +21,7 @@ UA = "frag-die-uhr-mcp/1 (open source)"
 PROTOCOL = "2025-06-18"
 MAX_BATCH = 10
 DISCLAIMER = ("For information only. The bulletin covers a region, not the single slope. Slope angles come from "
-              "terrain data without snow and can be off by several degrees. This does not detect avalanche danger "
+              "terrain data without snow: some slopes are shown as much less steep than they are. This does not detect avalanche danger "
               "and never says a slope is safe. Decide yourself, in the field.")
 
 LEVEL = {1: "1 low", 2: "2 moderate", 3: "3 considerable", 4: "4 high", 5: "5 very high"}
