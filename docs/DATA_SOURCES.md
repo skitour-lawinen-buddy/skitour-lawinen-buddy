@@ -55,7 +55,9 @@ the map are rules of thumb of this app, not information from the warning service
 GLO-30 is a surface model: it includes forest and has no snow. Slope angles can be off by several degrees,
 especially at forest edges and on small terrain features.
 
-**How good is it?** On 22 December 2026 we compared 7,500 cells in twelve areas of the Swiss Alps with the official slope map
-of swisstopo. The 30 m model smooths steep ground: 22 % of the cells above 30° were shown as less than 30°, 9 % were off by more than
-5°. The slope hint therefore also looks at neighbouring cells. Walking towards a slope above 35°, it was still missing in
-about 6 % of the cases. **No hint does not mean no steep slope.**
+**How good is it?** On 22 December 2026 we compared the slope angles with the official slope map of swisstopo, 7,500 cells in
+twelve areas of the Swiss Alps. The 30 m model smooths steep ground: 22 % of the cells above 30° were shown as less than 30°. The
+server therefore adds up to 3° on steep ground, and the slope hint also looks at neighbouring cells. Checked in twelve other areas:
+11 % of the ground above 30° is still shown too flat (22 % above 40°), and 8 % is shown too steep. Walking towards a slope above
+35°, the hint was missing in about 1 % of the cases, above 40° in about 3 %. These numbers are for Switzerland; elsewhere it can
+be worse. **No hint does not mean no steep slope.**

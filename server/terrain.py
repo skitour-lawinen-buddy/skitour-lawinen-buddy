@@ -231,6 +231,15 @@ def _flows_to(z, asp, rj, ri, j, i):
     return True
 
 
+def steepen(s):
+    """Gleicht aus, dass das 30-m-Modell steile Hänge glättet: ab 20° ansteigend, ab 30° drei Grad mehr.
+
+    Bestimmt an 12, geprüft an 12 anderen Gebieten gegen die amtliche Hangneigungskarte der Schweiz (22.12.2026): Flächen ab
+    30° fehlen statt zu 15 noch zu 11 %, ab 40° statt zu 30 noch zu 22 %. Zu steil gezeigt: 8 statt 5 % bzw. 16 statt 12 %.
+    """
+    return s + min(3.0, max(0.0, (s - 20) * 0.3))
+
+
 def grid(lat, lon, n=GRID_N, step=GRID_STEP_M):
     """Format v2: 3 Zeichen je Zelle: Neigung+48, Exposition+48 bzw. "-", steilster Hang oberhalb, der bis hierher
     reicht (+48, "0" = keiner). Horn-Verfahren auf einem Höhenraster mit Abstand step."""
@@ -253,7 +262,7 @@ def grid(lat, lon, n=GRID_N, step=GRID_STEP_M):
             dzdx = ((w[2] + 2 * w[5] + w[8]) - (w[0] + 2 * w[3] + w[6])) / (8 * step)
             dzdy = ((w[6] + 2 * w[7] + w[8]) - (w[0] + 2 * w[1] + w[2])) / (8 * step)
             s, a = slope_aspect(dzdx, dzdy)
-            sl[j][i] = s
+            sl[j][i] = steepen(s)
             asp[j][i] = a
     rel = [(j, i, sl[j][i], z[j][i]) for j in range(big) for i in range(big) if sl[j][i] >= RELEASE_DEG]
     tana = math.tan(math.radians(ALPHA_DEG))

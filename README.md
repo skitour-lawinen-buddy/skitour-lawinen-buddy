@@ -44,7 +44,7 @@ app will not alert you to steep slopes or wet snow there.
 
 ## Get it
 
-- **Garmin watch:** search "Skitour Lawinen Buddy" in the Connect IQ Store (free) and add it as a full-screen data field to
+- **Garmin watch:** get it free in the [Connect IQ Store](https://apps.garmin.com/apps/2d145a36-2bee-41cb-baf2-f00824a0af14) and add it as a full-screen data field to
   Backcountry Ski. Then turn on the alerts, see above.
 - **Build it yourself:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
