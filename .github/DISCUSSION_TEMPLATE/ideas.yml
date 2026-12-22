@@ -1,0 +1,15 @@
+title: "Idea: "
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which situation on tour? / In welcher Situation auf Tour?
+      description: Describe the moment where the watch should help you.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the watch show or do?
+      description: A sketch, photo or a click dummy made with your AI assistant is very welcome.
+    validations: { required: true }

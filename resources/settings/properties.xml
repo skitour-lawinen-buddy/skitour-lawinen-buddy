@@ -1,0 +1,4 @@
+<properties>
+    <property id="treelineM" type="number">1900</property>
+    <property id="demoMode2" type="boolean">false</property>
+</properties>

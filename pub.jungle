@@ -1,0 +1,3 @@
+project.manifest = manifest-pub.xml
+base.sourcePath = source;edition/pub
+base.resourcePath = resources;edition/pub/resources

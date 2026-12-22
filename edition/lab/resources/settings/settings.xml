@@ -1,0 +1,5 @@
+<settings>
+    <setting propertyKey="@Properties.treelineM" title="@Strings.TreelineTitle">
+        <settingConfig type="numeric" min="800" max="2600"/>
+    </setting>
+</settings>

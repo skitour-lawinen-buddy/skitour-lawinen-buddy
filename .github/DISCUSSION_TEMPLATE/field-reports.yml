@@ -1,0 +1,20 @@
+title: "Field report: "
+labels: [field-report]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Place, date, time
+      placeholder: Stubaier Gletscher, 2026-12-12 10:15
+    validations: { required: true }
+  - type: input
+    id: watch
+    attributes:
+      label: Watch model and app version
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: What did the watch show, and did it fit?
+      description: Photos of the watch are gold.
+    validations: { required: true }

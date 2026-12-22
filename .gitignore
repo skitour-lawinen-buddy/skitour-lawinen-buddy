@@ -1,0 +1,11 @@
+bin/
+gen/
+*.prg
+*.iq
+*.der
+*.pem
+*.key
+developer_key*
+.env
+__pycache__/
+*.pyc

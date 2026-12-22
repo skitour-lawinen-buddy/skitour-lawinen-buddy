@@ -1,0 +1,4 @@
+# Dev-Ausgabe „Neigungsmesser - DEV“, immer frei.
+project.manifest = manifest.xml
+base.sourcePath = source;../edition/dev
+base.resourcePath = edition/dev

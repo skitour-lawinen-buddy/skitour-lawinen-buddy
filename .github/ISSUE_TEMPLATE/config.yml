@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💡 Idea or question
+    url: https://github.com/skitour-lawinen-buddy/skitour-lawinen-buddy/discussions/new/choose
+    about: Ideas and questions go to Discussions, where everyone can vote.
+  - name: ⚠️ Safety problem (wrong level, wrong slope)
+    url: https://github.com/skitour-lawinen-buddy/skitour-lawinen-buddy/security/advisories/new
+    about: Please report privately.

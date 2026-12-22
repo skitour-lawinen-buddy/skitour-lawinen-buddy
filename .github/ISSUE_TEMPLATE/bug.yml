@@ -1,0 +1,25 @@
+name: 🐞 Bug
+description: Something on the watch or server does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Was ist passiert?
+      description: A photo of the watch helps a lot.
+    validations: { required: true }
+  - type: input
+    id: watch
+    attributes:
+      label: Watch model and app version
+      placeholder: fēnix 8 47 mm, 0.7.2
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes:
+      label: Where and when (optional)
+      placeholder: Kühtai, 2026-12-10 11:30
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
