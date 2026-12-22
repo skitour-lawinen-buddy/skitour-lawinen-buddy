@@ -11,6 +11,11 @@ and how steep is it around 47.20, 11.25?"*
 
 Only bulletins from warning services with a licence for public display. Standard library only, no install.
 
+## Use ours
+
+Add `https://ski-api-178-104-192-41.sslip.io/mcp` as a remote MCP server (Streamable HTTP, no login). No position or question is
+stored, see [PRIVACY.md](../PRIVACY.md).
+
 ## Use it locally (Claude Desktop, Claude Code, Cursor, ...)
 
 ```json

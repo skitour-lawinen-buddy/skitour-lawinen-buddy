@@ -72,7 +72,7 @@ data and licences: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Licence
 
-Code: [MIT](LICENSE). Data stays under the licence of its publisher.
+Code: [MIT](LICENSE). Data stays under the licence of its publisher. Privacy: [PRIVACY.md](PRIVACY.md).
 
 **Bulletins shown (all shortened by the app, details in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)):**
 
