@@ -9,6 +9,10 @@ and you can help, with or without your own AI assistant.
 > ([measured](docs/DATA_SOURCES.md#terrain)). It does not detect avalanche danger and never tells you that a slope is safe. Always make your own
 > assessment in the field, with training, equipment and the current bulletin. Alerts for steep slopes and wet snow only come with a valid bulletin.
 
+> 🔁 **Version 0.8.0:** If you move into another region during a tour, restart the activity with your phone connected and
+> check that the watch shows the right region name. Otherwise it can keep showing the danger level of the old region for
+> up to an hour, or longer without a phone connection. We are fixing this.
+
 > 🧪 **New app.** It has not been proven on a real ski tour yet. Always compare it with the original bulletin and please
 > [report](../../issues/new/choose) anything that looks wrong.
 
@@ -98,6 +102,10 @@ gern auch mit dem eigenen KI-Assistenten.
 > Der Bericht gilt für eine Region, nicht für den einzelnen Hang. Die Neigung stammt aus Geländedaten ohne
 > Schnee. Steile Hänge zeigt die App teils deutlich zu flach an, und vor manchen warnt sie gar nicht. Die App erkennt keine Lawinengefahr und sagt nie, ob ein Hang sicher ist. Entscheide
 > selbst und vor Ort, mit Ausbildung, Ausrüstung und dem aktuellen Bericht.
+
+> 🔁 **Version 0.8.0:** Wechselst du auf Tour in eine andere Region, starte die Aktivität mit verbundenem Handy neu und
+> prüfe, ob auf der Uhr der richtige Regionsname steht. Sonst kann sie noch eine Stunde lang die Lawinenstufe der alten
+> Region zeigen, ohne Verbindung zum Handy auch länger. Wir beheben das gerade.
 
 > 🧪 **Neue App.** Sie ist bisher nicht auf einer echten Skitour erprobt. Vergleiche sie immer mit dem Originalbericht und
 > [melde](../../issues/new/choose) bitte alles, was falsch aussieht.
