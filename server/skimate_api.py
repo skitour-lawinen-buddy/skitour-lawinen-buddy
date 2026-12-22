@@ -36,7 +36,7 @@ PREFIXES = [
 ]
 REGION_TTL_S = 7 * 24 * 3600
 BULLETIN_TTL_S = 5 * 60  # kurz: um 17 Uhr wechseln die Berichte, Zwischenausgaben sollen schnell da sein
-MISS_TTL_S = 10 * 60
+MISS_TTL_S = 60  # gegen 17 Uhr fehlt der neue Bericht einige Minuten: schnell wieder nachsehen
 TZ = ZoneInfo("Europe/Vienna")
 
 LEVELS = {"low": 1, "moderate": 2, "considerable": 3, "high": 4, "very_high": 5}

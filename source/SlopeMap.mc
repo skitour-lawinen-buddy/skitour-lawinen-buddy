@@ -28,7 +28,8 @@ module SlopeMap {
     var gDrawn as Number = 0; // gezeichnete Zellen im letzten Bild (Modulvariable statt lokal: Stapel knapp)
     const PREP_PER_CALL = 90; // Zellen je Aufruf
 
-    function prepare(grid as Array, limit as Number) as Void {
+    // Rechnet je Aufruf ein Stück weiter; true = Karte fertig.
+    function prepare(grid as Array, limit as Number) as Boolean {
         var n = grid[3] as Number;
         if (gGrid != grid || gLimit != limit) {
             gGrid = grid;
@@ -64,6 +65,7 @@ module SlopeMap {
             }
         }
         gDone = end;
+        return gDone >= n * n;
     }
 
     // Karte im Kreis (cx, cy, r). limit: Faustregel-Grenze (für die graue Auslauf-Schattierung; 0 = ab 30°).

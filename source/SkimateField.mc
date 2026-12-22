@@ -408,7 +408,8 @@ class SkimateField extends WatchUi.DataField {
             if (mTick >= 5 && mTick % 3 == 2) { Draw.checkEnd("notice-field"); }
             return;
         }
-        if (full && mGrid != null && mLL != null && (mMapMode || mDebugScreen == 5)) {
+        // Karte erst zeigen, wenn sie fertig gerechnet ist: Leere Felder sähen aus wie flaches Gelände.
+        if (full && mGrid != null && mLL != null && (mMapMode || mDebugScreen == 5) && SlopeMap.prepare(mGrid as Array, mLimit)) {
             screenMarker("map");
             Draw.checkBegin();
             drawMapView(dc, fg);
