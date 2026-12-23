@@ -2,6 +2,8 @@
 
 ## English
 
+**Provider:** The provider of this app is named in the [legal notice of Pumpfoilytics](https://pumpfoilytics.com/impressum) (in German).
+
 **What is sent:** When you use Skitour Lawinen Buddy, the watch sends your position through your phone to our server. For
 the avalanche bulletin it is rounded to about 100 m, for the slope map to about 10 m. Nothing else is sent: no name, no
 account, no device ID, no recording of your tour.
@@ -27,6 +29,8 @@ stores is up to its provider.
 [Security tab](https://github.com/skitour-lawinen-buddy/skitour-lawinen-buddy/security/advisories/new) of this project.
 
 ## Deutsch
+
+**Anbieter:** Der Anbieter dieser App steht im [Impressum von Pumpfoilytics](https://pumpfoilytics.com/impressum).
 
 **Was gesendet wird:** Wenn du Skitour Lawinen Buddy nutzt, schickt die Uhr deine Position über dein Handy an unseren Server.
 Für den Lawinenbericht ist sie auf etwa 100 m gerundet, für die Hangkarte auf etwa 10 m. Mehr wird nicht gesendet: kein Name,
