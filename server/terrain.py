@@ -295,6 +295,57 @@ def grid(lat, lon, n=GRID_N, step=GRID_STEP_M):
             "z": int(round(z[k][k]))}
 
 
+TILE_DEG = 0.036    # Kachelhöhe in Grad Breite, rund 4 km
+TILE_N = 80         # Felder je Seite, rund 50 m
+
+
+def tile_of(lat, lon):
+    """Feste Kachel zur Position: (zeile, spalte, süd, west, breite in Grad Länge). Die Breite hängt nur an der Zeile."""
+    ty = math.floor(lat / TILE_DEG)
+    south = ty * TILE_DEG
+    wdeg = TILE_DEG / math.cos(math.radians(south + TILE_DEG / 2))
+    tx = math.floor(lon / wdeg)
+    return ty, tx, south, tx * wdeg, wdeg
+
+
+def tile(lat, lon):
+    """Hangneigung einer 4-km-Kachel für den Betrieb ohne Empfang (Format k1): ein Zeichen je Feld, steilste der vier
+    25-m-Zellen + 48, "-" = keine Daten (nicht dasselbe wie flach). Zeilen Süd->Nord, Spalten West->Ost."""
+    ty, tx, south, west, wdeg = tile_of(lat, lon)
+    m = 2 * TILE_N
+    dlat, dlon = TILE_DEG / m, wdeg / m
+    step_y = dlat * M_PER_DEG
+    step_x = dlon * M_PER_DEG * math.cos(math.radians(south + TILE_DEG / 2))
+    z = [[elevation(south + (j - 0.5) * dlat, west + (i - 0.5) * dlon) for i in range(m + 2)] for j in range(m + 2)]
+    if z[m // 2][m // 2] is None:
+        return {"v": 1, "err": "gelaende"}
+    out = []
+    for j in range(TILE_N):
+        for i in range(TILE_N):
+            best = 0.0
+            luecke = False  # fehlt nur eine der vier Zellen, könnte gerade dort die steilste Stelle sein
+            for dj in (1, 2):
+                r0, r1, r2 = z[2 * j + dj - 1], z[2 * j + dj], z[2 * j + dj + 1]
+                for di in (1, 2):
+                    x = 2 * i + di
+                    w = (r0[x - 1], r0[x], r0[x + 1], r1[x - 1], r1[x + 1], r2[x - 1], r2[x], r2[x + 1])
+                    if None in w:
+                        luecke = True
+                        continue
+                    gx = ((w[2] + 2 * w[4] + w[7]) - (w[0] + 2 * w[3] + w[5])) / (8 * step_x)
+                    gy = ((w[5] + 2 * w[6] + w[7]) - (w[0] + 2 * w[1] + w[2])) / (8 * step_y)
+                    g = gx * gx + gy * gy
+                    if g > best:
+                        best = g
+            if luecke:
+                out.append("-")
+                continue
+            s = steepen(math.degrees(math.atan(math.sqrt(best))))
+            out.append(chr(48 + min(MAX_DEG, int(round(s)))))
+    return {"v": 1, "k": 1, "ty": ty, "tx": tx, "s": round(south, 6), "w": round(west, 6), "h": TILE_DEG, "b": round(wdeg, 6),
+            "n": TILE_N, "g": "".join(out)}
+
+
 if __name__ == "__main__":  # Probe: terrain.py <lat> <lon>
     g = grid(float(sys.argv[1]), float(sys.argv[2]))
     print(json.dumps({k: v for k, v in g.items() if k != "g"}))

@@ -14,6 +14,8 @@ anyone. There is no advertising and no tracking.
 
 **On your watch:** The bulletins within about 10 km are saved on the watch, together with the centre of that area. This is your
 approximate position when they were loaded. They stay there until the next download or until you delete the app.
+Slope angles for up to twelve squares of about 4 km are saved there too. They show roughly where you were on tour. The watch
+replaces them when you go somewhere else; deleting the app removes them.
 
 **Ask the Watch (MCP):** We do not store the places your AI assistant asks our server about either. They are not
 rounded. What your AI assistant itself
@@ -38,6 +40,8 @@ deine Position an niemanden weiter. Es gibt keine Werbung und kein Tracking.
 
 **Auf deiner Uhr:** Die Berichte im Umkreis von rund 10 km bleiben auf der Uhr, zusammen mit der Mitte dieses Gebiets. Das ist
 deine ungefähre Position beim Laden. Sie bleiben dort bis zum nächsten Laden oder bis du die App löschst.
+Auch die Hangneigung für bis zu zwölf Quadrate von rund 4 km liegt dort. Sie zeigen ungefähr, wo du unterwegs warst. Die Uhr
+ersetzt sie, wenn du woanders bist. Löschst du die App, sind sie weg.
 
 **Frag die Uhr (MCP):** Auch die Orte, nach denen dein KI-Assistent unseren Server fragt, speichern wir nicht. Gerundet
 werden sie nicht. Was der Assistent selbst

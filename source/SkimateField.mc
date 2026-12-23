@@ -34,6 +34,9 @@ class SkimateField extends WatchUi.DataField {
     const AREA_REFETCH_M = 4000.0; // neu laden, sobald man so weit von der Mitte weg ist (geladen sind rund 10 km)
     // Gelände (Hangneigung) als Raster um die Position; neu holen, wenn man sich vom Rastermittelpunkt entfernt.
     const TERRAIN_URL = "https://ski-api-178-104-192-41.sslip.io/terrain";
+    const TILE_URL = "https://ski-api-178-104-192-41.sslip.io/tile"; // Hangneigung zum Mitnehmen (Tiles.mc)
+    const TILE_GAP_S = 8;
+    const TILE_RETRY_S = 180;
     const TERRAIN_REFETCH_M = 150.0; // Raster reicht 300 m in jede Richtung
     const TERRAIN_RETRY_S = 60;
     const TERRAIN_MIN_GAP_S = 15;
@@ -50,6 +53,11 @@ class SkimateField extends WatchUi.DataField {
     var mTerrFetching as Boolean = false;
     var mTerrLastTry as Number = -100000;
     var mTerrFailed as Boolean = false;
+    var mGridHere as Boolean = false; // Position liegt im feinen Raster (nur dann Karte)
+    var mTileFetching as Boolean = false;
+    var mTileAt as Array? = null; // angefragte Kachel (Mitte)
+    var mTileLastTry as Number = -100000;
+    var mTileWaitS as Number = 8;
     var mTreeline as Number = 1900;
     var mDemo as Boolean = true;
     var mDebugScreen as Number = 0;
@@ -202,6 +210,39 @@ class SkimateField extends WatchUi.DataField {
         WatchUi.requestUpdate();
     }
 
+    function fetchTile(at as Array) as Void {
+        mTileFetching = true;
+        mTileLastTry = mTick;
+        mTileAt = at;
+        try {
+            Communications.makeWebRequest(TILE_URL,
+                { "lat" => (at[0] as Double).format("%.4f"), "lon" => (at[1] as Double).format("%.4f") },
+                { :method => Communications.HTTP_REQUEST_METHOD_GET,
+                  :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
+                method(:onTile));
+        } catch (e) {
+            mTileFetching = false;
+            mTileWaitS = TILE_RETRY_S;
+        }
+    }
+
+    function onTile(code as Number, data as Dictionary or String or Null) as Void {
+        mTileFetching = false;
+        var ok = false;
+        if (code == 200 && data instanceof Dictionary) {
+            var here = mLL != null ? mLL : mTileAt;
+            if (data["k"] != null && here != null) {
+                ok = Tiles.save(data, here[0] as Double, here[1] as Double);
+            } else if (data["err"] != null && mTileAt != null) { // hier gibt es keine Höhendaten: mit der nächsten weiter
+                var id = Tiles.idOf(mTileAt[0] as Double, mTileAt[1] as Double);
+                Tiles.gSkip.add(Tiles.keyOf(id[0], id[1]));
+                ok = true;
+            }
+        }
+        mTileWaitS = ok ? TILE_GAP_S : TILE_RETRY_S;
+        System.println("TILE code=" + code + " gespeichert=" + Tiles.index().size());
+    }
+
     function loadSettings() as Void {
         var t = Application.Properties.getValue("treelineM");
         if (t instanceof Number) { mTreeline = t; }
@@ -237,6 +278,10 @@ class SkimateField extends WatchUi.DataField {
             System.println("TERRAIN verloren");
             mTerrFetching = false;
             mTerrFailed = true;
+        }
+        if (mTileFetching && mTick - mTileLastTry >= REQUEST_LOST_S) {
+            mTileFetching = false;
+            mTileWaitS = TILE_RETRY_S;
         }
         checkAlerts(info);
         var haveFix = false;
@@ -275,16 +320,32 @@ class SkimateField extends WatchUi.DataField {
                 && (mGrid == null || Terrain.distance(mGrid, ll[0], ll[1]) > TERRAIN_REFETCH_M)) {
             fetchTerrain(ll);
         }
+        // Erst Bericht und feines Gelände, dann in Ruhe die Kacheln für unterwegs ohne Empfang.
+        if (!mDemo && DEBUG_CASE == 0 && ll != null && mArea != null && !mFetching && !mTerrFetching && !mTileFetching
+                && mTick - mTileLastTry >= mTileWaitS) {
+            var fehlt = Tiles.nextMissing(ll[0] as Double, ll[1] as Double);
+            if (fehlt != null) {
+                fetchTile(fehlt);
+            } else {
+                mTileLastTry = mTick; // alles da: in einigen Sekunden wieder nachsehen
+            }
+        }
 
         var terr = null;
         if (mDemo) {
             terr = Terrain.demoAt(mTick);
             mAlt = 2250; // Demo: Aufstieg oberhalb der Waldgrenze
-        } else if (mGrid != null && ll != null) {
+        } else if (ll != null) {
             var hd = (info has :currentHeading) ? info.currentHeading : null;
             var sp = (info has :currentSpeed) ? info.currentSpeed : null;
-            terr = Terrain.lookup(mGrid, ll[0], ll[1], hd, sp);
+            terr = mGrid != null ? Terrain.lookup(mGrid as Array, ll[0], ll[1], hd, sp) : null;
             mLL = ll;
+            if (terr == null) {
+                terr = Tiles.lookup(ll[0] as Double, ll[1] as Double, hd, sp); // feines Raster zu weit weg: gespeicherte Kachel
+                mGridHere = false;
+            } else {
+                mGridHere = true;
+            }
             // Karte dreht mit: Kompass der Uhr (auch im Stehen), sonst GPS-Richtung. Sim mit fester Position: fest Südost.
             mHeading = DEBUG_POS ? 2.4 : hd; // Sim: fest Südost
             // Stehen = Entscheidungspunkt: dann die Karte. Gehen: die große Zahl.
@@ -470,7 +531,7 @@ class SkimateField extends WatchUi.DataField {
             return;
         }
         // Karte erst zeigen, wenn sie fertig gerechnet ist: Leere Felder sähen aus wie flaches Gelände.
-        if (full && mGrid != null && mLL != null && (mMapMode || mDebugScreen == 5) && SlopeMap.prepare(mGrid as Array, mLimit)) {
+        if (full && mGrid != null && mLL != null && (mGridHere || mDebugScreen == 5) && (mMapMode || mDebugScreen == 5) && SlopeMap.prepare(mGrid as Array, mLimit)) {
             screenMarker("map");
             Draw.checkBegin();
             drawMapView(dc, fg);

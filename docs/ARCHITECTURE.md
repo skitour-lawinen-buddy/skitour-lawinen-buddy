@@ -8,6 +8,8 @@ SkimateField.compute()  ── GPS ──►  GET /area?lat&lon[&pub=1]      ─
                                        with all their bulletins (a1)
                         ── GPS ──►  GET /terrain?lat&lon            ──►  Copernicus DEM GLO-30 (COG,
                                        25×25 grid, 25 m, format v2          HTTP range requests)
+                        ── GPS ──►  GET /tile?lat&lon               ──►  Copernicus DEM GLO-30
+                                       80×80 grid, 50 m, format k1
 SkimateField.onUpdate() ◄─ JSON ──
   main view, hints, slope map, climb
 ```
@@ -20,6 +22,9 @@ SkimateField.onUpdate() ◄─ JSON ──
 - `Area.mc` picks the bulletin for the current position from the area around the last download (format a1: a grid of region
   numbers and one format v1 bulletin per region). It runs every second, so changing regions works without reception.
 - `Terrain.mc` decodes format v2 (3 characters per cell: slope, aspect, steepest slope above that can reach the cell).
+- `Tiles.mc` keeps slope angles for use without reception: fixed tiles of about 4 km, one character per cell (steepest of
+  its four 25 m cells, `-` = no data). The watch loads its own tile and the eight around it, keeps up to twelve and drops
+  the farthest. Tiles have no aspect, no slope above and no map.
 - `Draw.mc` keeps text inside the round display (chord fitting). `TestCases.mc` + `DebugCfg.mc` give fixed test
   screens for the simulator (`tools/build.sh <device> <view> <case>`).
 - The area is refreshed hourly or after 4 km (retry after 2 min on error) and stored on the watch. Without connection its

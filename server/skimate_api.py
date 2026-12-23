@@ -381,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/health":
             return self._send(200, {"ok": True})
-        if u.path not in ("/bulletin", "/area", "/terrain"):
+        if u.path not in ("/bulletin", "/area", "/terrain", "/tile"):
             return self._send(404, {"err": "not found"})
         q = parse_qs(u.query)
         try:
@@ -394,6 +394,8 @@ class Handler(BaseHTTPRequestHandler):
             pub = q.get("pub", ["0"])[0] == "1"
             if u.path == "/terrain":
                 self._send(200, terrain.grid(lat, lon))
+            elif u.path == "/tile":
+                self._send(200, terrain.tile(lat, lon))
             else:
                 self._send(200, (area_for if u.path == "/area" else bulletin_for)(lat, lon, pub))
         except Exception as e:  # nie mit Stacktrace an die Uhr
