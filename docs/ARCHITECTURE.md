@@ -25,11 +25,14 @@ SkimateField.onUpdate() ◄─ JSON ──
 - `Tiles.mc` keeps slope angles for use without reception: fixed tiles of about 4 km, one character per cell (steepest of
   its four 25 m cells, `-` = no data). The watch loads its own tile and the eight around it, keeps up to twelve and drops
   the farthest. Tiles have no aspect, no slope above and no map.
+- `Horizon.mc` draws the views: terrain above the line (slope gauge 0-60°, the slope ahead drawn as an angle), the official
+  bulletin below it. Fonts are the scalable fonts of the watch, sized relative to the display.
 - `Draw.mc` keeps text inside the round display (chord fitting). `TestCases.mc` + `DebugCfg.mc` give fixed test
   screens for the simulator (`tools/build.sh <device> <view> <case>`).
 - The area is refreshed hourly or after 4 km (retry after 2 min on error) and stored on the watch. Without connection its
   bulletins are used until they expire. Outside the area, or without a position, the watch shows no danger level.
-- Without a bulletin, and at danger level 5, the slope hint starts at 30°. A request without an answer is given up after 60 s. Terrain is fetched at most every 15 s.
+- Without a bulletin, and at danger level 5, the slope hint starts at 30°. A request without an answer is given up after 60 s. Terrain is fetched after 90 m, at most every 15 s. The map is only shown within 105 m of the grid centre,
+  so it never shows cells without data as flat ground.
 
 ## Editions
 Same code, three `*.jungle` files: Dev (`monkey.jungle`), the app in the store (`lab.jungle`), a spare listing that is not published (`pub.jungle`).

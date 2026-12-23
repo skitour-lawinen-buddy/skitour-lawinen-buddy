@@ -58,6 +58,19 @@ module Tiles {
         return null;
     }
 
+    // Welche der neun Kacheln da sind: Bit 0 = Nordwest … 8 = Südost, zeilenweise, Mitte = Bit 4.
+    function mask(lat as Double, lon as Double) as Number {
+        var have = index();
+        var ty0 = idOf(lat, lon)[0] as Number;
+        var m = 0;
+        for (var k = 0; k < 9; k++) {
+            var ty = ty0 + 1 - k / 3;
+            var tx = Math.floor(lon / widthOf(ty)).toNumber() + k % 3 - 1;
+            if (have.indexOf(keyOf(ty, tx)) >= 0) { m |= 1 << k; }
+        }
+        return m;
+    }
+
     // Wie weit weg eine Kachel ist: erst der Ring um die eigene (0 = eigene, 1 = Nachbar), dann die Entfernung.
     // Alles unter 2000 gehört zu den neun, die gerade gebraucht werden.
     function rank(ty as Number, tx as Number, lat as Double, lon as Double) as Float {

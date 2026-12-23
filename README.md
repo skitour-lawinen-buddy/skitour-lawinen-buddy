@@ -3,6 +3,8 @@
 **The avalanche bulletin and the slope angle under your skis, on your Garmin watch.** Open source, built in the open,
 and you can help, with or without your own AI assistant.
 
+![Slope ahead, alert, slope map and avalanche bulletin on the watch](docs/img/views.png)
+
 > ⚠️ **For information only.** The app shows the official regional avalanche bulletin and slope angles from an
 > elevation model. The bulletin covers a region, not the single slope. Slope angles come from terrain data without
 > snow. The app shows some slopes as much less steep than they are, and for some steep slopes it gives no alert at all

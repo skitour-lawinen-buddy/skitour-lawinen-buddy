@@ -68,45 +68,81 @@ module SlopeMap {
         return gDone >= n * n;
     }
 
-    // Karte im Kreis (cx, cy, r). limit: Faustregel-Grenze (für die graue Auslauf-Schattierung; 0 = ab 30°).
-    // pos = [lat, lon]; höchstens 9 Parameter, sonst bauen ältere Uhren (API 3.x) nicht.
-    function draw(dc as Graphics.Dc, grid as Array, pos as Array, heading as Float?,
-                  cx as Number, cy as Number, r as Number, fg as Number, limit as Number) as Void {
+    // Karte über das ganze runde Display, Rand = RANGE_M. Grund: flach dunkel bzw. hell, Auslauf unter Steilhängen grau.
+    function draw(dc as Graphics.Dc, grid as Array, pos as Array, heading as Float?, fg as Number, limit as Number) as Void {
+        var c = dc.getWidth() / 2;
         prepare(grid, limit);
-        cells(dc, grid, pos, heading, cx, cy, r, fg);
-        var grey = fg == Graphics.COLOR_BLACK ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_DK_GRAY;
+        dc.setColor(fg == Graphics.COLOR_BLACK ? Graphics.COLOR_LT_GRAY : (Horizon.amoled() ? 0x20252C : Graphics.COLOR_BLACK), Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(c, c, c);
+        cells(dc, grid, pos, heading, c, c, c, fg);
         var th = heading != null ? heading as Float : 0.0;
-        var cth = Math.cos(th).toFloat();
-        var sth = Math.sin(th).toFloat();
-        // Rand und Nordmarke
-        dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(2);
-        dc.drawCircle(cx, cy, r);
-        dc.setPenWidth(1);
-        // Nordmarke auf dem Kreis innen, mit der Drehung; Maßstab unten innen.
-        var fh = dc.getFontHeight(Graphics.FONT_XTINY);
-        var rn = r - fh / 2 - 2;
-        var nx = cx - (rn * sth).toNumber();
-        var ny = cy - (rn * cth).toNumber();
-        var bg = fg == Graphics.COLOR_BLACK ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
-        dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(nx, ny, fh / 2);
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(nx, ny, Graphics.FONT_XTINY, "N", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        var sw = dc.getTextWidthInPixels("200 m", Graphics.FONT_XTINY);
-        var sy = cy + r - fh / 2 - 2;
-        dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle(cx - sw / 2 - 3, sy - fh / 2, sw + 6, fh, 4);
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, sy, Graphics.FONT_XTINY, "200 m", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        Draw.box(dc, "karte", cx - r * 7 / 10, cy - r * 7 / 10, r * 14 / 10, r * 14 / 10);
+        ring(dc, c, Math.sin(th) < -0.7 ? -1 : 1, fg);
         // Leere Karte (flaches Gelände) nicht wie einen Fehler aussehen lassen.
         if (gDrawn == 0 && gDone >= (grid[3] as Number) * (grid[3] as Number)) {
-            dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, cy - r / 2 - fh / 2, Graphics.FONT_XTINY, "kein Hang", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-            dc.drawText(cx, cy - r / 2 + fh / 2, Graphics.FONT_XTINY, "ab 30°", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(c, c * 135 / 100, Horizon.font(Horizon.F_BOLD), "kein Hang ab 30°", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
-        drawMe(dc, cx, cy, r / 9, heading != null ? 0.0 : null, fg);
+        north(dc, c, th, fg);
+        drawMe(dc, c, c, c / 9, heading != null ? 0.0 : null, fg);
+    }
+
+    // Maßstab: Kreis bei 100 m mit Schild rechts (side 1) oder links (-1), wo Norden nicht im Weg ist.
+    function ring(dc as Graphics.Dc, c as Number, side as Number, fg as Number) as Void {
+        var bg = fg == Graphics.COLOR_BLACK ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
+        var font = Horizon.font(Horizon.F_BOLD);
+        dc.setPenWidth(5);
+        dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(c, c, c / 2);
+        dc.setPenWidth(2);
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(c, c, c / 2);
+        dc.setPenWidth(1);
+        label(dc, c + side * c / 2, c, "100 m", font, fg, bg);
+    }
+
+    function label(dc as Graphics.Dc, x as Number, y as Number, s as String, font, fg as Number, bg as Number) as Void {
+        var fh = dc.getFontHeight(font) * 9 / 10;
+        var w = dc.getTextWidthInPixels(s, font) + fh / 2;
+        if (w < fh) { w = fh; }
+        dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(x - w / 2, y - fh / 2, w, fh, fh / 2);
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        if (fg == Graphics.COLOR_BLACK) { dc.drawRoundedRectangle(x - w / 2, y - fh / 2, w, fh, fh / 2); }
+        dc.drawText(x, y, font, s, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Norden wandert auf dem 100-m-Kreis mit, dort verdeckt ihn weder Kopf noch Fuß.
+    function north(dc as Graphics.Dc, c as Number, th as Float, fg as Number) as Void {
+        var r = c / 2;
+        label(dc, c - (r * Math.sin(th)).toNumber(), c - (r * Math.cos(th)).toNumber(), "N", Horizon.font(Horizon.F_BOLD), fg, fg == Graphics.COLOR_BLACK ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK);
+    }
+
+    // Fuß: Legende und Quellen auf ruhigem Grund.
+    function foot(dc as Graphics.Dc, src as String, fg as Number) as Void {
+        var h = dc.getHeight();
+        var y = h * 775 / 1000;
+        dc.setColor(fg == Graphics.COLOR_BLACK ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(0, y, h, h - y);
+        legend(dc, h / 2, h * 813 / 1000, fg);
+        runoutLegend(dc, h * 932 / 1000, fg);
+        Horizon.line1(dc, "quelle", 0.873, src.length() > 0 ? [src + " · Copernicus", "Copernicus"] : ["Copernicus"], Horizon.grey(4, fg), Horizon.font(Horizon.F_LABEL));
+    }
+
+    // Graue Fläche: Ein steiler Hang oberhalb kann bis hierher reichen.
+    function runoutLegend(dc as Graphics.Dc, y as Number, fg as Number) as Void {
+        var font = Horizon.font(Horizon.F_LABEL);
+        var t = "Hang oberhalb";
+        var sq = dc.getFontHeight(font) * 55 / 100;
+        var w = sq * 3 / 2 + dc.getTextWidthInPixels(t, font);
+        var x = dc.getWidth() / 2 - w / 2;
+        dc.setColor(runoutColor(), Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x, y - sq / 2, sq, sq);
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        Draw.text(dc, "auslauf", x + sq * 3 / 2, y, font, t, Graphics.TEXT_JUSTIFY_LEFT);
+    }
+
+    function runoutColor() as Number {
+        return Horizon.amoled() ? 0x68727F : Graphics.COLOR_DK_GRAY;
     }
 
     // Farbige Teilzellen, gedreht (eigene Funktion: Stapel des Datenfelds ist knapp).
@@ -123,7 +159,7 @@ module SlopeMap {
         var n = grid[3] as Number;
         var h = n / 2;
         var sc = r.toFloat() / RANGE_M;
-        var grey = fg == Graphics.COLOR_BLACK ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_DK_GRAY;
+        var grey = runoutColor();
         var cols = [0, 0xFFDD00, 0xFF8800, 0xFF0000, 0xAA00FF, grey];
         var th = heading != null ? heading as Float : 0.0;
         var cth = Math.cos(th).toFloat();
@@ -133,7 +169,7 @@ module SlopeMap {
         var cf = (ssc * 1.42).toNumber() + 1;      // ganze Zelle
         var half = cs / 2;
         var halfF = cf / 2;
-        var r2 = (r - half) * (r - half);
+        var r2 = (r + cs) * (r + cs); // über den Rand hinaus: das runde Display schneidet sauber ab
         var lim2 = (r + ssc) * (r + ssc);
         // Teilzellen-Versatz zur Zellmitte, gedreht, in Pixeln: [ox, oy] je (b, a)
         var offs = new Array<Array>[SUB * SUB];
@@ -175,7 +211,7 @@ module SlopeMap {
                     if (codes[base + t] != c0) { same = false; break; }
                 }
                 if (same) {
-                    if (c0 == 0 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > (r - halfF) * (r - halfF)) {
+                    if (c0 == 0 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > (r + cf) * (r + cf)) {
                         if (c0 == 0) { continue; }
                     } else {
                         dc.setColor(cols[c0] as Number, Graphics.COLOR_TRANSPARENT);
@@ -230,11 +266,11 @@ module SlopeMap {
 
     // Legende: vier Farbfelder mit Gradzahlen, mittig bei y.
     function legend(dc as Graphics.Dc, cx as Number, y as Number, fg as Number) as Void {
-        var font = Graphics.FONT_XTINY;
+        var font = Horizon.font(Horizon.F_BOLD);
         var vals = [30, 35, 40, 45];
         var sq = dc.getFontHeight(font) / 2;
         var gap = sq / 2;
-        var tw = dc.getTextWidthInPixels("45", font);
+        var tw = dc.getTextWidthInPixels("45°", font);
         var item = sq + gap / 2 + tw;
         var total = 4 * item + 3 * gap;
         var x = cx - total / 2;
@@ -242,7 +278,8 @@ module SlopeMap {
             dc.setColor(classColor(vals[k] as Number), Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(x, y - sq / 2, sq, sq);
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(x + sq + gap / 2, y, font, (vals[k] as Number).format("%d"), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            if (fg == Graphics.COLOR_BLACK) { dc.drawRectangle(x, y - sq / 2, sq, sq); }
+            dc.drawText(x + sq + gap / 2, y, font, (vals[k] as Number).format("%d") + "°", Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
             x += item + gap;
         }
         Draw.box(dc, "legende", cx - total / 2, y - dc.getFontHeight(font) * 4 / 10, total, dc.getFontHeight(font) * 8 / 10);

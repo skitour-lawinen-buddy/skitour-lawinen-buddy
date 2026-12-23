@@ -14,7 +14,6 @@ import Toybox.WatchUi;
 class SkimateField extends WatchUi.DataField {
 
     const SLOPE_ALERT_PAUSE_S = 180;
-    const GAUGE_MAX = 50; // Hang-Bogen 0–50°
     const ABOVE_ALERT_PAUSE_S = 600;
     const WET_ALERT_PAUSE_S = 1800;
     const WET_HOUR = 12;       // Nassschnee-Hinweis ab Mittag (Ortszeit der Uhr)
@@ -37,7 +36,10 @@ class SkimateField extends WatchUi.DataField {
     const TILE_URL = "https://ski-api-178-104-192-41.sslip.io/tile"; // Hangneigung zum Mitnehmen (Tiles.mc)
     const TILE_GAP_S = 8;
     const TILE_RETRY_S = 180;
-    const TERRAIN_REFETCH_M = 150.0; // Raster reicht 300 m in jede Richtung
+    const TILE_SHOW_S = 40; // so lange nach der letzten Kachel bleibt die Lade-Anzeige
+    const TILE_DONE_S = 16; // „Gelände geladen“
+    const TERRAIN_REFETCH_M = 90.0; // Raster reicht 300 m in jede Richtung, die Karte zeigt 200 m
+    const MAP_MAX_M = 105.0; // weiter weg von der Rastermitte hätte die Karte am Rand Lücken, die wie flach aussehen: keine Karte
     const TERRAIN_RETRY_S = 60;
     const TERRAIN_MIN_GAP_S = 15;
 
@@ -56,6 +58,9 @@ class SkimateField extends WatchUi.DataField {
     var mGridHere as Boolean = false; // Position liegt im feinen Raster (nur dann Karte)
     var mTileFetching as Boolean = false;
     var mTileAt as Array? = null; // angefragte Kachel (Mitte)
+    var mTileMask as Number = 0;       // welche der neun Kacheln da sind (Anzeige beim ersten Laden)
+    var mTileOkTick as Number = -1000; // letzte geladene Kachel
+    var mTileDoneTick as Number = -1;  // seit wann alles da ist; danach keine Lade-Anzeige mehr
     var mTileLastTry as Number = -100000;
     var mTileWaitS as Number = 8;
     var mTreeline as Number = 1900;
@@ -240,6 +245,7 @@ class SkimateField extends WatchUi.DataField {
             }
         }
         mTileWaitS = ok ? TILE_GAP_S : TILE_RETRY_S;
+        if (ok) { mTileOkTick = mTick; }
         System.println("TILE code=" + code + " gespeichert=" + Tiles.index().size());
     }
 
@@ -250,6 +256,7 @@ class SkimateField extends WatchUi.DataField {
         if (d instanceof Boolean) { mDemo = d; }
         mDebugScreen = DEBUG_SCREEN;
         Draw.gDemo = mDemo;
+        Horizon.gSrc = mBulletin == null ? "" : Bulletin.sourceTextShort(mBulletin as Dictionary);
         chooseBulletin();
     }
 
@@ -324,9 +331,11 @@ class SkimateField extends WatchUi.DataField {
         if (!mDemo && DEBUG_CASE == 0 && ll != null && mArea != null && !mFetching && !mTerrFetching && !mTileFetching
                 && mTick - mTileLastTry >= mTileWaitS) {
             var fehlt = Tiles.nextMissing(ll[0] as Double, ll[1] as Double);
+            mTileMask = Tiles.mask(ll[0] as Double, ll[1] as Double);
             if (fehlt != null) {
                 fetchTile(fehlt);
             } else {
+                if (mTileDoneTick < 0) { mTileDoneTick = mTick; }
                 mTileLastTry = mTick; // alles da: in einigen Sekunden wieder nachsehen
             }
         }
@@ -344,7 +353,7 @@ class SkimateField extends WatchUi.DataField {
                 terr = Tiles.lookup(ll[0] as Double, ll[1] as Double, hd, sp); // feines Raster zu weit weg: gespeicherte Kachel
                 mGridHere = false;
             } else {
-                mGridHere = true;
+                mGridHere = Terrain.distance(mGrid as Array, ll[0], ll[1]) <= MAP_MAX_M;
             }
             // Karte dreht mit: Kompass der Uhr (auch im Stehen), sonst GPS-Richtung. Sim mit fester Position: fest Südost.
             mHeading = DEBUG_POS ? 2.4 : hd; // Sim: fest Südost
@@ -473,7 +482,8 @@ class SkimateField extends WatchUi.DataField {
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
-        var bg = (mDebugScreen == 4 || mDebugScreen == 7) ? Graphics.COLOR_BLACK : getBackgroundColor(); // 4 = Hauptansicht dunkel, 7 Aufstieg dunkel
+        // AMOLED immer schwarz (Akku, Aussehen), sonst wie in der Uhr eingestellt. Test: 4 = Hauptansicht dunkel, 7 Aufstieg dunkel.
+        var bg = (Horizon.amoled() || mDebugScreen == 4 || mDebugScreen == 7) ? Graphics.COLOR_BLACK : getBackgroundColor();
         var fg = (bg == Graphics.COLOR_BLACK) ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
         dc.setColor(fg, bg);
         dc.clear();
@@ -547,75 +557,19 @@ class SkimateField extends WatchUi.DataField {
         }
     }
 
-    // Vollbild (Design v5): eine Heldenzahl (Hang voraus) im Hang-Bogen am Rand,
-    // darunter Stufe hier und Faustregel, dann der Bericht in einer Zeile. Ganzer Bericht im Bericht-Hinweis.
+    // Vollbild (Design v6 „Horizont“, source/Horizon.mc): oben das Gelände, unten der amtliche Bericht.
     // Datenfelder haben wenig Stapelspeicher: jeder Teil in eigener Funktion (Absturz "Stack Overflow" in Lauf 5).
     function drawFull(dc as Graphics.Dc, fg as Number) as Void {
         Draw.gLight = fg == Graphics.COLOR_BLACK;
-        drawGauge(dc, fg);
-        drawHero(dc, fg);
-        drawLevelRow(dc, fg);
-        drawInfoRow(dc, fg);
-    }
-
-    function gaugeAngle(v as Number) as Number {
-        if (v < 0) { v = 0; }
-        if (v > GAUGE_MAX) { v = GAUGE_MAX; }
-        return 225 - v * 270 / GAUGE_MAX;
-    }
-
-    // Hang-Bogen: 0–50° von 7:30 über 12 bis 4:30 Uhr. Dünne Spur grau, ab der Faustregel in Stufenfarbe;
-    // Wert als dicker Bogen (bis zur Regel in Vordergrundfarbe, darüber in Stufenfarbe); Regel als Querstrich.
-    function drawGauge(dc as Graphics.Dc, fg as Number) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var cy = h / 2;
-        var pen = w >= 400 ? 12 : 8;
-        var r = (w < h ? w : h) / 2 - 3 - pen / 2;
-        var thin = pen / 3;
-        var grey = Draw.gLight ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_DK_GRAY;
-        var lc = Draw.levelColor(mLevel);
-        var lim = mLimit > 0 ? gaugeAngle(mLimit) : (mLimit < 0 ? 225 : -45);
-        dc.setPenWidth(thin);
-        dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
-        if (lim > -45) {
-            if (lim < 225) { dc.drawArc(cx, cy, r, Graphics.ARC_CLOCKWISE, 225, lim); }
-            dc.setColor(lc, Graphics.COLOR_TRANSPARENT);
-            dc.drawArc(cx, cy, r, Graphics.ARC_CLOCKWISE, lim, -45);
+        Horizon.arc(dc, mSlopeAhead, -1, fg);
+        if (mSlopeAhead != null) {
+            Horizon.valueAndHill(dc, mSlopeAhead as Number, mLimit, fg);
         } else {
-            dc.drawArc(cx, cy, r, Graphics.ARC_CLOCKWISE, 225, -45);
+            Horizon.row(dc, "wert", 0.395, ["– –"], Horizon.grey(3, fg));
         }
-        // Teilstriche alle 10°
-        for (var v = 10; v < GAUGE_MAX; v += 10) {
-            var a = Math.toRadians(gaugeAngle(v));
-            var c = Math.cos(a);
-            var s = -Math.sin(a);
-            dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
-            dc.setPenWidth(2);
-            dc.drawLine(cx + ((r - pen) * c).toNumber(), cy + ((r - pen) * s).toNumber(), cx + ((r - pen * 3 / 2) * c).toNumber(), cy + ((r - pen * 3 / 2) * s).toNumber());
-        }
-        if (mSlopeAhead != null && mSlopeAhead >= 1) {
-            var va = gaugeAngle(mSlopeAhead);
-            dc.setPenWidth(pen);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            var mid = va > lim ? va : lim;
-            if (mid < 225) { dc.drawArc(cx, cy, r, Graphics.ARC_CLOCKWISE, 225, mid); }
-            if (va < lim) {
-                dc.setColor(lc, Graphics.COLOR_TRANSPARENT);
-                dc.drawArc(cx, cy, r, Graphics.ARC_CLOCKWISE, lim, va);
-            }
-        }
-        if (mLimit > 0) {
-            var a = Math.toRadians(lim);
-            var c = Math.cos(a);
-            var s = -Math.sin(a);
-            dc.setPenWidth(4);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(cx + ((r - pen) * c).toNumber(), cy + ((r - pen) * s).toNumber(), cx + ((r + pen / 2 + 1) * c).toNumber(), cy + ((r + pen / 2 + 1) * s).toNumber());
-        }
-        dc.setPenWidth(1);
-        Draw.gRim = pen * 3 / 2 + 4;
+        drawHead(dc, fg);
+        Horizon.line(dc, fg);
+        drawReport(dc, fg);
     }
 
     // Kurzform für den schmalen Kopf runder Uhren, damit nichts mit „…“ abgeschnitten wird.
@@ -627,124 +581,81 @@ class SkimateField extends WatchUi.DataField {
         return mStatus;
     }
 
-    // Kopf (Region · Datum bzw. Status), Etikett und die große Zahl.
-    function drawHero(dc as Graphics.Dc, fg as Number) as Void {
-        var h = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var small = Graphics.FONT_XTINY;
-        var grey = Draw.gLight ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY;
+    // Beim ersten Laden zeigt der Kopf im Wechsel mit der Region, wie viel Gelände schon auf der Uhr ist.
+    function showLoading() as Boolean {
+        if (mBulletin == null || mTick % 8 >= 4) { return false; }
+        if (mTileDoneTick >= 0) { return mTileMask != 0 && mTick - mTileDoneTick < TILE_DONE_S; }
+        return mTick - mTileOkTick < TILE_SHOW_S;
+    }
+
+    // Kopf: Laden, Aufstieg, Region · Datum oder Status; darunter das Etikett der Zahl.
+    function drawHead(dc as Graphics.Dc, fg as Number) as Void {
         var climb = mClimb.headCands();
-        if (climb != null) {
-            // Aufstieg/Abfahrt ersetzt Region · Datum (steht weiter im Bericht-Hinweis).
-            var yc = (h * 0.15).toNumber();
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            Draw.text(dc, "kopf", cx, yc, small, Draw.fit(dc, yc, small, climb), Graphics.TEXT_JUSTIFY_CENTER);
+        if (showLoading()) {
+            Horizon.loading(dc, mTileMask, mTileDoneTick >= 0, 0.165, fg);
+        } else if (climb != null) {
+            Horizon.row(dc, "kopf", 0.165, climb, fg); // ersetzt Region · Datum (steht weiter im Bericht-Hinweis)
         } else if (mBulletin != null) {
-            Draw.bulletinHead(dc, mBulletin as Dictionary, fg);
+            Draw.bulletinHead(dc, mBulletin as Dictionary, Horizon.grey(3, fg), Horizon.font(Horizon.F_TEXT), 0.165);
         } else {
-            var y0 = (h * 0.15).toNumber();
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            Draw.text(dc, "status", cx, y0, small, Draw.fit(dc, y0, small, [mStatus, statusShort()]), Graphics.TEXT_JUSTIFY_CENTER);
+            Horizon.row(dc, "status", 0.165, [mStatus, statusShort()], fg);
         }
-        var ly = (h * 0.245).toNumber();
-        dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
         var off = mAlertsOff && mTick % 6 < 3; // im Wechsel mit dem Etikett
-        if (off) { dc.setColor(fg, Graphics.COLOR_TRANSPARENT); }
-        Draw.text(dc, "etikett", cx, ly, small, off ? "HINWEISE AUS" : "HANG VORAUS", Graphics.TEXT_JUSTIFY_CENTER);
-        var ny = (h * 0.39).toNumber();
-        if (mSlopeAhead != null) {
-            Draw.degrees(dc, cx, ny, mSlopeAhead, Graphics.FONT_NUMBER_HOT, fg);
+        Horizon.line1(dc, "etikett", 0.236, [off ? "HINWEISE AUS" : "HANG VORAUS"], off ? fg : Horizon.grey(4, fg), Horizon.font(Horizon.F_LABEL));
+    }
+
+    // Unten: Stufe hier, Faustregel, Hauptproblem, Quelle.
+    function drawReport(dc as Graphics.Dc, fg as Number) as Void {
+        var over = mSlopeAhead != null && mLimit > 0 && (mSlopeAhead as Number) >= mLimit;
+        Horizon.level(dc, mLevel, mBulletin == null ? "Kein Bericht" : Bulletin.levelName(mLevel), fg);
+        var rule = [Bulletin.ruleText(mLevel, mLimit), Bulletin.ruleTextShort(mLevel, mLimit)];
+        if (over || mLimit < 0) {
+            Horizon.bold(dc, "regel", 0.732, rule, fg);
         } else {
-            dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
-            Draw.text(dc, "wert", cx, ny, Graphics.FONT_LARGE, "– –", Graphics.TEXT_JUSTIFY_CENTER);
+            Horizon.row(dc, "regel", 0.732, rule, mLimit == 0 ? fg : Horizon.grey(3, fg));
         }
-    }
-
-    // Stufe hier als Kachel mit Namen, darunter die Faustregel.
-    function drawLevelRow(dc as Graphics.Dc, fg as Number) as Void {
-        var h = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var tile = Draw.levelTileSize(dc);
-        var gap = tile / 3;
-        var name = mBulletin == null ? "Kein Bericht" : Bulletin.levelName(mLevel);
-        var nw = dc.getTextWidthInPixels(name, Graphics.FONT_SMALL);
-        var x = cx - (tile + gap + nw) / 2;
-        var y = (h * 0.555).toNumber();
-        Draw.levelTile(dc, x, y - tile / 2, tile, mLevel, Graphics.FONT_SMALL);
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "stufe", x + tile + gap, y, Graphics.FONT_SMALL, name, Graphics.TEXT_JUSTIFY_LEFT);
-        var ry = (h * 0.645).toNumber();
-        var small = Graphics.FONT_XTINY;
-        Draw.text(dc, "regel", cx, ry, small, Draw.fit(dc, ry, small, [Bulletin.ruleText(mLevel, mLimit), Bulletin.ruleTextShort(mLevel, mLimit)]), Graphics.TEXT_JUSTIFY_CENTER);
-    }
-
-    // Bericht in einer Zeile (Berg in Stufenfarben, Grenze, Hauptproblem) und Quelle/DEMO unten.
-    function drawInfoRow(dc as Graphics.Dc, fg as Number) as Void {
-        var h = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var small = Graphics.FONT_XTINY;
-        var grey = Draw.gLight ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY;
-        var qy = (h * 0.835).toNumber();
         if (mBulletin != null) {
-            var b = mBulletin as Dictionary;
-            var lo = b["lo"] as Number;
-            var hi = b["hi"] as Number;
-            var bd = Bulletin.boundText(b["bd"], mTreeline);
-            var ps = b["p"] as Array;
-            var prob = ps.size() > 0 ? Bulletin.problemName((ps[0] as Dictionary)["t"] as String) : "siehe Bericht"; // Dienste ohne Problem-Angabe (Frankreich): nie als „kein Problem“ zeigen
-            var info = (lo != hi && bd.length() > 0) ? bd + " · " + prob : prob;
-            var iy = (h * 0.74).toNumber();
-            var th = dc.getFontHeight(small) * 7 / 10;
-            var mw = th;
-            // Berg zählt zur Breite: passt die lange Form nicht, nur das Problem.
-            var room = Draw.chordW(dc, iy, th + 2) - 2 - 2 * mw - th / 2;
-            if (dc.getTextWidthInPixels(info, small) > room) {
-                info = Draw.fit(dc, iy, small, [prob]);
-            }
-            var tw = dc.getTextWidthInPixels(info, small);
-            var x = cx - (2 * mw + th / 2 + tw) / 2;
-            Draw.mountain(dc, x + mw, iy - th / 2 - 1, iy + th / 2 + 1, mw, lo, hi, fg);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            Draw.text(dc, "info", x + 2 * mw + th / 2, iy, small, info, Graphics.TEXT_JUSTIFY_LEFT);
+            Horizon.problem(dc, mBulletin as Dictionary, mTreeline, 0.805, fg);
         }
-        dc.setColor(grey, Graphics.COLOR_TRANSPARENT);
         if (mDemo) {
-            Draw.text(dc, "demo", cx, qy, small, "DEMO", Graphics.TEXT_JUSTIFY_CENTER);
+            Horizon.row(dc, "demo", 0.878, ["DEMO"], fg);
         } else if (mBulletin != null) {
             // Quelle immer sichtbar (Lizenz CC BY: Namensnennung); Lizenz voll im Bericht-Hinweis.
-            Draw.text(dc, "quelle", cx, qy, small, Draw.fit(dc, qy, small, [Bulletin.sourceTextShort(mBulletin as Dictionary), (mBulletin as Dictionary)["src"] as String]), Graphics.TEXT_JUSTIFY_CENTER);
+            Horizon.row(dc, "quelle", 0.878, [Bulletin.sourceTextShort(mBulletin as Dictionary), (mBulletin as Dictionary)["src"] as String], Horizon.grey(4, fg));
         }
     }
 
-    // Karte (beim Stehen): Hang-Bogen wie in der Hauptansicht, innen die Hangneigungskarte, oben Stufe und Wert, unten Legende.
+    // Karte (beim Stehen) über das ganze Display: oben Neigung und Stufe, unten Legende und Quelle.
     function drawMapView(dc as Graphics.Dc, fg as Number) as Void {
         Draw.gLight = fg == Graphics.COLOR_BLACK;
-        drawGauge(dc, fg);
-        var h = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var ll = mLL as Array;
-        SlopeMap.draw(dc, mGrid as Array, ll, mHeading, cx, (h * 0.47).toNumber(), (h * 0.27).toNumber(), fg, mLimit);
+        Draw.gRim = 0;
+        SlopeMap.draw(dc, mGrid as Array, mLL as Array, mHeading, fg, mLimit);
         drawMapTop(dc, fg);
-        SlopeMap.legend(dc, cx, (h * 0.8).toNumber(), fg);
+        SlopeMap.foot(dc, mBulletin == null ? "" : (mBulletin as Dictionary)["src"] as String, fg);
     }
 
     function drawMapTop(dc as Graphics.Dc, fg as Number) as Void {
         var h = dc.getHeight();
         var cx = dc.getWidth() / 2;
-        var y = (h * 0.135).toNumber();
-        var tile = Draw.levelTileSize(dc) * 8 / 10;
+        var y = (h * 0.15).toNumber();
+        var tile = h * 85 / 1000;
         var gap = tile / 3;
-        var font = Graphics.FONT_SMALL;
+        var font = Horizon.font(Horizon.F_NAME);
+        var small = Horizon.font(Horizon.F_BOLD);
         var txt = mSlopeAhead == null ? "--" : mSlopeAhead.format("%d") + "°";
-        if (mBulletin == null) {
-            font = Graphics.FONT_XTINY; // ohne Bericht: ausschreiben, ein Strich allein wirkt wie „keine Gefahr“
-            txt = "Kein Bericht"; // die Neigung zeigt der Bogen, für beides ist oben im Kreis kein Platz
-        }
+        // Ohne Bericht ausschreiben: ein Strich allein wirkt wie „keine Gefahr“.
+        var name = mBulletin == null ? "Kein Bericht" : Bulletin.levelName(mLevel);
         var tw = dc.getTextWidthInPixels(txt, font);
-        var x = cx - (tile + gap + tw) / 2;
-        Draw.levelTile(dc, x, y - tile / 2, tile, mLevel, Graphics.FONT_XTINY);
+        var nw = dc.getTextWidthInPixels(name, small);
+        var tot = tw + gap + tile + gap / 2 + nw;
+        var ph = dc.getFontHeight(font) * 95 / 100;
+        var x = cx - tot / 2;
+        dc.setColor(fg == Graphics.COLOR_BLACK ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRoundedRectangle(x - ph / 3, y - ph / 2, tot + ph * 2 / 3, ph, ph / 2);
+        Draw.levelTile(dc, x + tw + gap, y - tile / 2, tile, mLevel, Horizon.font(Horizon.F_WORD));
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "wert", x + tile + gap, y, font, txt, Graphics.TEXT_JUSTIFY_LEFT);
+        Draw.text(dc, "wert", x, y, font, txt, Graphics.TEXT_JUSTIFY_LEFT);
+        Draw.text(dc, "stufe", x + tw + gap + tile + gap / 2, y, small, name, Graphics.TEXT_JUSTIFY_LEFT);
     }
 
     // Kleines Feld: Stufe als Kachel, Hang voraus und Grenze.
@@ -797,14 +708,11 @@ class BulletinAlert extends FieldAlert {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         Draw.gLight = false;
-        Draw.rim(dc, b["hi"] as Number, b["lo"] as Number);
-        Draw.bulletin(dc, b, treelineM, Graphics.COLOR_WHITE, true);
+        BulletinView.draw(dc, b, treelineM);
         var h = dc.getHeight();
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "selbst", dc.getWidth() / 2, (h * 0.765).toNumber(), Graphics.FONT_XTINY, "Selbst beurteilen", Graphics.TEXT_JUSTIFY_CENTER);
         if (Draw.gDemo) {
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            Draw.text(dc, "demo", dc.getWidth() / 2, (h * 0.91).toNumber(), Graphics.FONT_XTINY, "DEMO", Graphics.TEXT_JUSTIFY_CENTER);
+            Draw.text(dc, "demo", dc.getWidth() / 2, (h * 0.05).toNumber(), Graphics.FONT_XTINY, "DEMO", Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 }
@@ -835,46 +743,25 @@ class SlopeAlert extends FieldAlert {
     }
 
     static function drawAlert(dc as Graphics.Dc, slope as Number, limit as Number, level as Number, title as String) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var small = Graphics.FONT_XTINY;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        var fg = Graphics.COLOR_WHITE;
+        var col = Horizon.slopeColor(slope, fg);
+        var above = title.equals("Steiler Hang oberhalb");
+        dc.setColor(fg, Graphics.COLOR_BLACK);
         dc.clear();
         Draw.gLight = false;
-        Draw.rim(dc, level, level);
-
-        // Titel weiß (Rot auf Schwarz ist in der Sonne die schwächste Farbe), Zahl in Stufenfarbe.
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "titel", cx, (h * 0.17).toNumber(), small, Draw.fit(dc, (h * 0.17).toNumber(), small, [title, title.equals("Steiler Hang oberhalb") ? "Hang oberhalb" : title]), Graphics.TEXT_JUSTIFY_CENTER);
-        // Zahl weiß (Rot auf Schwarz hat nur 5:1), die Stufenfarbe trägt der Ring.
-        Draw.degrees(dc, cx, (h * 0.35).toNumber(), slope, Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE);
-
-        // Stufe als Kachel mit Namen, mittig.
-        var tile = dc.getFontHeight(Graphics.FONT_SMALL);
-        var gap = tile / 3;
-        var name = level == 0 ? "Kein Bericht" : Bulletin.levelName(level);
-        var nw = dc.getTextWidthInPixels(name, Graphics.FONT_SMALL);
-        var x = cx - (tile + gap + nw) / 2;
-        var y = (h * 0.535).toNumber();
-        Draw.levelTile(dc, x, y - tile / 2, tile, level, Graphics.FONT_SMALL);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "stufe", x + tile + gap, y, Graphics.FONT_SMALL, name, Graphics.TEXT_JUSTIFY_LEFT);
-
-        // Regelblock mit Luft.
-        var scope = level == 0 ? "Lawinenlage unbekannt" : (level == 5 ? "Gefahr überall" : "gilt: " + Bulletin.limitScope(level));
-        var ry = (h * 0.64).toNumber();
-        Draw.text(dc, "regel", cx, ry, small, Draw.fit(dc, ry, small, [Bulletin.ruleText(level, limit), Bulletin.ruleTextShort(level, limit)]), Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "bereich", cx, (h * 0.725).toNumber(), small, title.equals("Steiler Hang oberhalb") ? "kann bis hierher reichen" : scope, Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "selbst", cx, (h * 0.815).toNumber(), small, "Selbst beurteilen", Graphics.TEXT_JUSTIFY_CENTER);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        if (Draw.gDemo) {
-            Draw.text(dc, "demo", cx, (h * 0.9).toNumber(), small, "DEMO", Graphics.TEXT_JUSTIFY_CENTER);
-        } else {
-            // Quelle der Hangneigung (Copernicus DEM: Namensnennung Pflicht, volle Angabe im Store-Text).
-            var qy = (h * 0.9).toNumber();
-            Draw.text(dc, "quelle", cx, qy, small, Draw.fit(dc, qy, small, ["Gelände: Copernicus DEM", "Copernicus DEM", "Copernicus"]), Graphics.TEXT_JUSTIFY_CENTER);
-        }
+        Horizon.arc(dc, slope, col, fg);
+        Horizon.valueAndHill(dc, slope, limit, fg);
+        Horizon.pill(dc, 0.195, [title, above ? "Hang oberhalb" : "Steiler Hang"], col);
+        Horizon.line(dc, fg);
+        Horizon.level(dc, level, level == 0 ? "Kein Bericht" : Bulletin.levelName(level), fg);
+        // Zwei Zeilen: die Faustregel, dann was sie hier bedeutet.
+        var scope = above ? "kann bis hierher reichen" : (level == 0 ? "Lawinenlage unbekannt" : (level == 5 ? "Gefahr überall" : "gilt: " + Bulletin.limitScope(level)));
+        Horizon.bold(dc, "regel", 0.732, [Bulletin.ruleText(level, limit), Bulletin.ruleTextShort(level, limit)], fg);
+        Horizon.row(dc, "bereich", 0.797, [scope], Horizon.grey(3, fg));
+        Horizon.judge(dc, 0.873, fg);
+        Horizon.source(dc, fg);
+        // Quelle der Hangneigung (Copernicus DEM) steht auf der Karte und voll im Store-Text.
+        if (Draw.gDemo) { Horizon.row(dc, "demo", 0.09, ["DEMO"], fg); }
     }
 }
 
@@ -899,24 +786,36 @@ class WetAlert extends FieldAlert {
         drawAlert(dc, mAspect, mLevel);
     }
 
+    // Oben die Hangrichtung mit Rose, unten Stufe und Faustregel wie in den anderen Ansichten.
     static function drawAlert(dc as Graphics.Dc, aspect as Number, level as Number) as Void {
-        var h = dc.getHeight();
-        var cx = dc.getWidth() / 2;
-        var small = Graphics.FONT_XTINY;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        var fg = Graphics.COLOR_WHITE;
+        dc.setColor(fg, Graphics.COLOR_BLACK);
         dc.clear();
         Draw.gLight = false;
-        Draw.rim(dc, level, level);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "titel", cx, (h * 0.19).toNumber(), small, "Nassschnee", Graphics.TEXT_JUSTIFY_CENTER);
-        var names = ["Nordhang", "Nordosthang", "Osthang", "Südosthang", "Südhang", "Südwesthang", "Westhang", "Nordwesthang"];
-        var nm = (aspect >= 0 && aspect < 8) ? names[aspect] as String : "Hang";
-        var y = (h * 0.34).toNumber();
-        Draw.text(dc, "hang", cx, y, Graphics.FONT_MEDIUM, Draw.fit(dc, y, Graphics.FONT_MEDIUM, [nm, nm.substring(0, 4) + "."]), Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "bericht", cx, (h * 0.48).toNumber(), small, "laut Bericht betroffen", Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "zeit", cx, (h * 0.57).toNumber(), small, "Erwärmung am Nachmittag", Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "frueh", cx, (h * 0.66).toNumber(), small, "Früh zurück", Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "selbst", cx, (h * 0.75).toNumber(), small, "Selbst beurteilen", Graphics.TEXT_JUSTIFY_CENTER);
+        Draw.gRim = 2;
+        Horizon.pill(dc, 0.115, ["Nassschnee"], Draw.levelColor(level));
+        drawAspect(dc, aspect, level, fg);
+        Horizon.line(dc, fg);
+        Horizon.level(dc, level, Bulletin.levelName(level), fg);
+        var lim = Bulletin.slopeLimit(level);
+        Horizon.bold(dc, "regel", 0.732, [Bulletin.ruleText(level, lim), Bulletin.ruleTextShort(level, lim)], fg);
+        // Regel der App (ab Mittag), nicht aus dem Bericht: deshalb hier unten bei der Faustregel.
+        Horizon.row(dc, "zeit", 0.797, ["Erwärmung am Nachmittag"], Horizon.grey(3, fg));
+        Horizon.judge(dc, 0.873, fg);
+        Horizon.source(dc, fg);
+    }
+
+    static function drawAspect(dc as Graphics.Dc, aspect as Number, level as Number, fg as Number) as Void {
+        var h = dc.getHeight();
+        var known = aspect >= 0 && aspect < 8;
+        var names = ["Nordhang", "NO-Hang", "Osthang", "SO-Hang", "Südhang", "SW-Hang", "Westhang", "NW-Hang"];
+        Draw.aspectRose(dc, h * 27 / 100, h * 385 / 1000, h * 12 / 100, known ? 1 << aspect : 0, Draw.levelColor(level), fg);
+        var x = h * 45 / 100;
+        dc.setColor(Horizon.grey(3, fg), Graphics.COLOR_TRANSPARENT);
+        Draw.text(dc, "bericht", x, h * 285 / 1000, Horizon.font(Horizon.F_TEXT), "laut Bericht", Graphics.TEXT_JUSTIFY_LEFT);
+        Draw.text(dc, "betroffen", x, h * 455 / 1000, Horizon.font(Horizon.F_TEXT), "betroffen", Graphics.TEXT_JUSTIFY_LEFT);
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        Draw.text(dc, "hang", x, h * 37 / 100, Horizon.font(Horizon.F_NAME), known ? names[aspect] as String : "Hang", Graphics.TEXT_JUSTIFY_LEFT);
     }
 }
 
@@ -935,22 +834,21 @@ class NoticeAlert extends WatchUi.DataFieldAlert {
     static function drawAlert(dc as Graphics.Dc) as Void {
         var h = dc.getHeight();
         var cx = dc.getWidth() / 2;
-        var small = Graphics.FONT_XTINY;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         Draw.gLight = false;
-        Draw.rim(dc, 0, 0);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        var y = (h * 0.24).toNumber();
-        Draw.text(dc, "titel", cx, y, Graphics.FONT_SMALL, "Nur zur Info", Graphics.TEXT_JUSTIFY_CENTER);
-        y = (h * 0.40).toNumber();
-        Draw.text(dc, "z1", cx, y, small, Draw.fit(dc, y, small, ["Erkennt keine Lawinengefahr", "Erkennt keine Gefahr"]), Graphics.TEXT_JUSTIFY_CENTER);
-        y = (h * 0.50).toNumber();
-        Draw.text(dc, "z2", cx, y, small, Draw.fit(dc, y, small, ["Sagt nie: Hang ist sicher", "Kein Hang ist sicher"]), Graphics.TEXT_JUSTIFY_CENTER);
-        y = (h * 0.60).toNumber();
-        Draw.text(dc, "z3", cx, y, small, Draw.fit(dc, y, small, ["Neigung kann abweichen", "Werte ungenau"]), Graphics.TEXT_JUSTIFY_CENTER);
-        y = (h * 0.71).toNumber();
-        Draw.text(dc, "selbst", cx, y, Graphics.FONT_SMALL, Draw.fit(dc, y, Graphics.FONT_SMALL, ["Entscheide selbst", "Du entscheidest", "Selbst prüfen"]), Graphics.TEXT_JUSTIFY_CENTER);
+        var fg = Graphics.COLOR_WHITE;
+        Horizon.arc(dc, null, -1, fg);
+        var y = (h * 0.26).toNumber();
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        Draw.text(dc, "titel", cx, y, Horizon.font(Horizon.F_NAME), "Nur zur Info", Graphics.TEXT_JUSTIFY_CENTER);
+        Horizon.row(dc, "z1", 0.375, ["Erkennt keine Lawinengefahr", "Erkennt keine Gefahr"], fg);
+        Horizon.row(dc, "z2", 0.46, ["Sagt nie: Hang ist sicher", "Kein Hang ist sicher"], fg);
+        Horizon.line(dc, fg);
+        Horizon.row(dc, "z3", 0.635, ["Neigung kann abweichen", "Werte ungenau"], Horizon.grey(3, fg));
+        y = (h * 0.74).toNumber();
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        Draw.text(dc, "selbst", cx, y, Horizon.font(Horizon.F_NAME), "Entscheide selbst", Graphics.TEXT_JUSTIFY_CENTER);
     }
 }
 
