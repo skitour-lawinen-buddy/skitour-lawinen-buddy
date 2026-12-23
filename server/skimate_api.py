@@ -52,17 +52,19 @@ LICENSES = {
     "AT-02": "CC BY 4.0", "AT-05": "CC BY 4.0", "AT-07": "CC BY 4.0", "IT-32-BZ": "CC BY 4.0", "IT-32-TN": "CC BY 4.0",
     "IT-21": "CC BY 4.0", "IT-23": "CC BY 4.0", "IT-25": "CC BY 4.0", "IT-34": "CC BY 4.0", "IT-57": "CC BY 4.0",
     "CH": "CC BY 4.0", "AT-03": "CC BY 4.0", "AT-06": "CC BY 4.0", "DE-BY": "CC BY 4.0",
+    "AT-04": "CC BY 4.0",
 }
 # NÖ, Steiermark, Bayern belegt am 22.12.2026: open_data_noe.html, lawine-steiermark.at/kontakt/nutzungsbedingungen,
 # lawinenwarndienst.bayern.de/presse/#caaml (Bayern hat auf Anfrage per Mail darauf verwiesen).
+# Oberösterreich belegt am 23.12.2026: oberoesterreich.avalanche-warnings.eu/open_data.html (per Mail darauf verwiesen).
 # Lizenz belegt, aber nicht freigeschaltet. Frankreich: erst wieder, wenn die Anzeige drei Tage lang fehlerfrei gegen die
 # amtliche Seite geprüft ist (22.12.2026: nachmittags überlappen sich heutiger und morgiger Bericht).
 # Slowenien: amtliche Seite zeigte am 22.12. keinen aktuellen Bericht, Vergleich daher nicht möglich.
 PENDING = {"FR", "SI"}
 # Weiterverwendung mit Quellenangabe erlaubt, ohne CC-Lizenz: Frankreich (Etalab 2.0, Quelle Météo-France), Slowenien (Quelle ARSO).
-# Öffentliche App (?pub=1) bekommt nur diese Dienste; Vorarlberg/OÖ unklar (Anfragen vom 22.12.2026 laufen).
+# Öffentliche App (?pub=1) bekommt nur diese Dienste; Vorarlberg unklar (Anfrage vom 22.12.2026 läuft).
 PUBLIC_OK = (set(LICENSES) | {"FR", "SI"}) - PENDING
-# Für alle Fassungen gesperrt, auch Tester und Dev (z. B. SKIMATE_API_LOCKED="DE-BY,AT-08,AT-04", solange der Dienst nicht geantwortet hat).
+# Für alle Fassungen gesperrt, auch Tester und Dev (z. B. SKIMATE_API_LOCKED="AT-08", solange der Dienst nicht geantwortet hat).
 LOCKED = {x for x in os.environ.get("SKIMATE_API_LOCKED", "").split(",") if x}
 # Sperrdatei des täglichen Abgleichs (abgleich.py): {"DE-BY": "Grund", "FR-03": "Grund"} sperrt Dienst oder einzelne Region.
 SPERRE = os.environ.get("SKIMATE_API_SPERRE", os.path.join(CACHE_DIR, "sperre.json"))
@@ -78,7 +80,7 @@ REGION_NAMES = {
     "FR-67": "Aure-Louron", "FR-68": "Luchonnais", "FR-69": "Couserans", "FR-70": "Haute-Ariege",
     "FR-72": "Orlu St Barthelemy", "FR-73": "Capcir-Puymorens", "FR-74": "Cerdagne-Canigou",
 }
-SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO"}
+SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04": "LWD Oberösterreich"}
 
 _lock = threading.Lock()
 _regions = {}    # Präfix -> (geladen_um, [(id, bbox, polygone)])
@@ -228,7 +230,9 @@ def _bound(v):
 
 def _short(name):
     """Kurzname für den Kopf der Uhr (Platz für etwa 11 Zeichen neben dem Datum)."""
-    cut = name
+    if name.startswith("Totes Gebirge"):
+        return "Totes Geb."  # nur "Totes" liest sich auf der Uhr falsch
+    cut = name.split(",")[0]
     for suffix in (" Gruppe", "gruppe", " Group", " Alpen", " Alps", " Mountains"):
         cut = cut.replace(suffix, "")
     cut = cut.strip()

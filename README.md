@@ -35,11 +35,12 @@ the sport type; we add:
 Watches: fēnix 7/8/9 and E, epix, Forerunner 265/570/955/965/970, Enduro 3, MARQ, Descent, D2 (40 models, see
 `manifest-pub.xml`).
 
-**Where there is a bulletin:** Tyrol, South Tyrol, Trentino, Salzburg, Carinthia, Styria, Lower Austria, Bavaria
+**Where there is a bulletin:** Tyrol, South Tyrol, Trentino, Salzburg, Carinthia, Styria, Lower Austria, Upper Austria
+(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Bavaria
 ([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aosta Valley, Piedmont, Lombardy, Veneto, Marche and
-Switzerland. Bulletins are only available for these warning services. No bulletin yet for Vorarlberg and Upper Austria.
-France and Slovenia are coming soon, we are still checking them against the official bulletins. There the watch shows "Kein Bericht" (no bulletin). You still see the slope angle, but the
-app will not alert you to steep slopes or wet snow there.
+Switzerland. Bulletins are only available for these warning services. No bulletin yet for Vorarlberg.
+France and Slovenia are coming soon, we are still checking them against the official bulletins. There the watch shows "Kein Bericht" (no bulletin). You still see the slope angle, and the
+app also alerts you to slopes of 30° or more there. There are no wet snow alerts.
 
 "Faustregel: Vorsicht ab X°" (rule of thumb: caution from X°) and the slope alerts are rules of thumb of the app, not part of the official bulletin.
 
@@ -108,11 +109,12 @@ gern auch mit dem eigenen KI-Assistenten.
 > Einstellungen der Aktivität „Skitouren“ > Alarme > Neu hinzufügen > Connect IQ > Skitour Lawinen Buddy. Auch dann
 > gilt: Kein Hinweis heißt nicht, dass keine Gefahr besteht.
 
-**Wo es einen Bericht gibt:** Tirol, Südtirol, Trentino, Salzburg, Kärnten, Steiermark, Niederösterreich, Bayern
+**Wo es einen Bericht gibt:** Tirol, Südtirol, Trentino, Salzburg, Kärnten, Steiermark, Niederösterreich, Oberösterreich
+(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Bayern
 ([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aostatal, Piemont, Lombardei, Venetien, Marken
-und die Schweiz. Einen Bericht gibt es nur für diese Warndienste. Noch ohne Lawinenbericht: Vorarlberg und
-Oberösterreich. Frankreich und Slowenien kommen bald, wir prüfen sie noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, aber die App
-warnt dich dort weder vor steilen Hängen noch vor Nassschnee.
+und die Schweiz. Einen Bericht gibt es nur für diese Warndienste. Noch ohne Lawinenbericht:
+Vorarlberg. Frankreich und Slowenien kommen bald, wir prüfen sie noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, und
+vor Hängen ab 30° warnt die App auch dort. Hinweise auf Nassschnee gibt es dort nicht.
 
 „Faustregel: Vorsicht ab X°“ und die Hang-Hinweise sind Faustregeln der App und nicht Teil des amtlichen Berichts.
 
