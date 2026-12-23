@@ -12,7 +12,8 @@ account, no device ID, no recording of your tour.
 server keeps the internet address (IP) of a request in memory for up to 60 seconds. We do not pass your position on to
 anyone. There is no advertising and no tracking.
 
-**On your watch:** The last bulletin is saved on the watch until it expires. It names your region.
+**On your watch:** The bulletins within about 10 km are saved on the watch, together with the centre of that area. This is your
+approximate position when they were loaded. They stay there until the next download or until you delete the app.
 
 **Ask the Watch (MCP):** We do not store the places your AI assistant asks our server about either. They are not
 rounded. What your AI assistant itself
@@ -35,7 +36,8 @@ kein Konto, keine Gerätekennung, keine Aufzeichnung deiner Tour.
 Anfragen zu begrenzen, behält der Server die Internetadresse (IP) einer Anfrage bis zu 60 Sekunden im Arbeitsspeicher. Wir geben
 deine Position an niemanden weiter. Es gibt keine Werbung und kein Tracking.
 
-**Auf deiner Uhr:** Der letzte Bericht bleibt auf der Uhr, bis er abläuft. Er nennt deine Region.
+**Auf deiner Uhr:** Die Berichte im Umkreis von rund 10 km bleiben auf der Uhr, zusammen mit der Mitte dieses Gebiets. Das ist
+deine ungefähre Position beim Laden. Sie bleiben dort bis zum nächsten Laden oder bis du die App löschst.
 
 **Frag die Uhr (MCP):** Auch die Orte, nach denen dein KI-Assistent unseren Server fragt, speichern wir nicht. Gerundet
 werden sie nicht. Was der Assistent selbst

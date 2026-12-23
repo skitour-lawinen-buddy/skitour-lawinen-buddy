@@ -61,7 +61,7 @@ module TestCases {
 
     // Hang-Hinweis: [Neigung, Grenze, Stufe] — zweistellige Grenzwerte und der längste Hangbereich.
     function slopeAlert(n as Number) as Array {
-        var v = [[38, 35, 3], [59, 30, 4], [41, 40, 2], [36, 35, 3], [31, 30, 4]];
+        var v = [[38, 35, 3], [59, 30, 4], [41, 40, 2], [36, 35, 3], [31, 30, 4], [34, 30, 0], [33, -1, 5]];
         return v[n % v.size()];
     }
 }

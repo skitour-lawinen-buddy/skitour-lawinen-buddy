@@ -19,13 +19,19 @@ class SkimateField extends WatchUi.DataField {
     const WET_ALERT_PAUSE_S = 1800;
     const WET_HOUR = 12;       // Nassschnee-Hinweis ab Mittag (Ortszeit der Uhr)
     const NOTICE_FIELD_S = 8; // so lange steht der Start-Hinweis im Feld, ab dem ersten Anzeigen der Seite
+    const REGION_ALERT_PAUSE_S = 300;
+    const REQUEST_LOST_S = 60; // so lange auf eine Antwort warten, dann gilt die Anfrage als verloren
+    const STEEP_DEG = 30;      // Hang-Hinweis ohne Bericht und bei Stufe 5
+    const NO_BULLETIN_S = 60;  // so lange auf den ersten Bericht warten, dann gilt „kein Bericht“
+    const FIELD_ALERT_S = 8;   // Warnung im Feld, wenn Garmins Hinweise aus sind
     const ALERT_PROBE_S = 20;  // so lange auf den gezeichneten Hinweis warten (andere Hinweise der Uhr gehen vor)
     const MAP_STILL_S = 5;     // so lange stehen, dann Karte
     const MAP_MOVE_S = 3;      // so lange gehen, dann wieder die Zahl
     // Bericht vom Server (server/skimate_api.py) über das Handy; Datenfelder dürfen das ab API 5.0 im Vordergrund.
-    const API_URL = "https://ski-api-178-104-192-41.sslip.io/bulletin";
+    const API_URL = "https://ski-api-178-104-192-41.sslip.io/area";
     const FETCH_RETRY_S = 120;    // nach Fehler erneut versuchen
-    const FETCH_REFRESH_S = 3600; // gültigen Bericht stündlich auffrischen (neue Region, Abendbericht)
+    const FETCH_REFRESH_S = 3600; // stündlich auffrischen (Abendbericht, Zwischenausgabe)
+    const AREA_REFETCH_M = 4000.0; // neu laden, sobald man so weit von der Mitte weg ist (geladen sind rund 10 km)
     // Gelände (Hangneigung) als Raster um die Position; neu holen, wenn man sich vom Rastermittelpunkt entfernt.
     const TERRAIN_URL = "https://ski-api-178-104-192-41.sslip.io/terrain";
     const TERRAIN_REFETCH_M = 150.0; // Raster reicht 300 m in jede Richtung
@@ -33,6 +39,8 @@ class SkimateField extends WatchUi.DataField {
     const TERRAIN_MIN_GAP_S = 15;
 
     var mBulletin as Dictionary?;
+    var mArea as Dictionary? = null; // Berichte im Umkreis (Area.mc)
+    var mRefreshS as Number = 3600;
     var mStatus as String = "Warte auf GPS";
     var mFetching as Boolean = false;
     var mFetchDone as Boolean = false;
@@ -62,12 +70,15 @@ class SkimateField extends WatchUi.DataField {
     var mAspect as Number = 0;
     var mLevel as Number = 0;
     var mLimit as Number = 0;
-    var mBulletinShown as Boolean = false;
+    var mShownReg as String? = null; // Region des zuletzt als Vollbild gezeigten Berichts
+    var mShownTick as Number = -100000;
     var mNoticeShown as Boolean = false;
     var mNoticeTick as Number = -100000;
     var mNoticeFieldTick as Number = -1;
     var mProbeTick as Number = -1;     // Hinweis bei laufender Aktivität geschickt, um zu merken, ob die Uhr ihn zeigt
     var mAlertsOff as Boolean = false;
+    var mFieldAlert as FieldAlert? = null; // letzte Warnung, im Feld gezeigt, solange kein Vollbild-Hinweis nachgewiesen ist
+    var mFieldAlertTick as Number = -100000;
     var mLastSlopeAlert as Number = -100000;
     var mLastScreen as String = "";
     var mClimb as Climb = new Climb();
@@ -77,25 +88,55 @@ class SkimateField extends WatchUi.DataField {
         loadSettings();
     }
 
-    // Demo und Prüffälle: fester Bericht. Sonst der zuletzt geladene, solange er gilt; danach vom Server.
+    // Demo und Prüffälle: fester Bericht. Sonst die zuletzt geladenen Berichte im Umkreis; welcher gilt, sagt die Position.
     function chooseBulletin() as Void {
         if (mDemo || DEBUG_CASE > 0) {
             mBulletin = TestCases.bulletin(DEBUG_CASE);
             return;
         }
-        if (mBulletin == null || (mBulletin as Dictionary)["exp"] == null) {
+        if (mArea == null) {
             mBulletin = null;
-            var st = Application.Storage.getValue("bulletin");
-            if (st instanceof Dictionary && st["exp"] instanceof Number && (st["exp"] as Number) > Time.now().value()) {
-                mBulletin = st;
+            var st = Application.Storage.getValue("area");
+            if (Area.valid(st)) {
+                mArea = st as Dictionary;
             }
         }
     }
 
-    function fetchBulletin(ll as Array) as Void {
+    // Bericht für die Position aus dem geladenen Umkreis. Abgelaufenes gilt nie, auch ohne Empfang nicht.
+    function applyArea(lat as Double, lon as Double) as Void {
+        mBulletin = null;
+        mRefreshS = FETCH_REFRESH_S;
+        if (mArea == null) {
+            return; // mStatus steht schon: "Lädt …", "Kein Handy", "Kein Netz"
+        }
+        var e = Area.at(mArea as Dictionary, lat, lon);
+        if (e == null) {
+            mStatus = "Kein Netz"; // weiter gegangen, als Berichte geladen sind
+            mRefreshS = FETCH_RETRY_S;
+        } else if (e["lo"] != null) {
+            var exp = e["exp"];
+            if (exp instanceof Number && exp <= Time.now().value()) {
+                mStatus = "Bericht abgelaufen";
+                mRefreshS = FETCH_RETRY_S * 2;
+            } else {
+                mBulletin = e;
+                mStatus = "";
+            }
+        } else if ("region".equals(e["err"])) {
+            mStatus = "Keine Warnregion";
+        } else if ("lizenz".equals(e["err"])) {
+            mStatus = "Region nicht dabei"; // Warndienst hat (noch) nicht zugestimmt, Hangneigung läuft weiter
+        } else {
+            mStatus = "Noch kein Bericht";
+            mRefreshS = FETCH_RETRY_S * 2;
+        }
+    }
+
+    function fetchArea(ll as Array) as Void {
         mFetching = true;
         mLastTry = mTick;
-        if (mBulletin == null) {
+        if (mArea == null) {
             mStatus = "Lädt …";
         }
         try {
@@ -106,38 +147,27 @@ class SkimateField extends WatchUi.DataField {
             Communications.makeWebRequest(API_URL, q,
                 { :method => Communications.HTTP_REQUEST_METHOD_GET,
                   :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
-                method(:onBulletin));
+                method(:onArea));
         } catch (e) {
             mFetching = false;
             mStatus = "Kein Netz";
         }
     }
 
-    function onBulletin(code as Number, data as Dictionary or String or Null) as Void {
+    function onArea(code as Number, data as Dictionary or String or Null) as Void {
         mFetching = false;
         mFetchDone = true;
-        System.println("BULLETIN code=" + code);
-        if (code == 200 && data instanceof Dictionary) {
-            if (data["lo"] != null) {
-                mBulletin = data;
-                mFetchedAt = mTick;
-                mStatus = "";
-                Application.Storage.setValue("bulletin", data);
-            } else {
-                var err = data["err"];
-                mFetchedAt = mTick; // Antwort ist eindeutig: erst beim nächsten Auffrischen wieder fragen
-                if ("region".equals(err)) {
-                    mBulletin = null;
-                    mStatus = "Keine Warnregion";
-                } else if ("lizenz".equals(err)) {
-                    mBulletin = null; // öffentliche App: Warndienst hat (noch) nicht zugestimmt, Hangneigung läuft weiter
-                    mStatus = "Region nicht dabei";
-                } else {
-                    mStatus = "bericht".equals(err) ? "Noch kein Bericht" : "Server-Fehler";
-                    mFetchedAt = mTick - FETCH_REFRESH_S + FETCH_RETRY_S * 5;
-                }
+        System.println("AREA code=" + code);
+        if (code == 200 && Area.valid(data)) {
+            mArea = data as Dictionary;
+            mFetchedAt = mTick;
+            try {
+                Application.Storage.setValue("area", data as Dictionary);
+                Application.Storage.deleteValue("bulletin"); // Format bis 0.8.1
+            } catch (e) {
+                System.println("AREA nicht gespeichert " + e.getErrorMessage());
             }
-        } else {
+        } else if (mArea == null) {
             // -104 = keine Bluetooth-Verbindung zum Handy; andere negative Codes: kein Netz oder Zeitüberschreitung.
             mStatus = code == -104 ? "Kein Handy" : (code < 0 ? "Kein Netz" : "Server-Fehler");
         }
@@ -196,6 +226,18 @@ class SkimateField extends WatchUi.DataField {
                 }
             }
         }
+        // Geht die Antwort auf eine Anfrage verloren (im Simulator beobachtet), darf das nicht für immer blockieren.
+        if (mFetching && mTick - mLastTry >= REQUEST_LOST_S) {
+            System.println("AREA verloren");
+            mFetching = false;
+            mFetchDone = true;
+            if (mArea == null) { mStatus = "Kein Netz"; }
+        }
+        if (mTerrFetching && mTick - mTerrLastTry >= REQUEST_LOST_S) {
+            System.println("TERRAIN verloren");
+            mTerrFetching = false;
+            mTerrFailed = true;
+        }
         checkAlerts(info);
         var haveFix = false;
         if (info has :altitude && info.altitude != null) {
@@ -217,9 +259,16 @@ class SkimateField extends WatchUi.DataField {
             haveFix = true;
             ll = [46.87d, 11.03d];
         }
-        if (!mDemo && DEBUG_CASE == 0 && ll != null && !mFetching && mTick - mLastTry >= FETCH_RETRY_S
-                && (mBulletin == null || mTick - mFetchedAt >= FETCH_REFRESH_S)) {
-            fetchBulletin(ll);
+        if (!mDemo && DEBUG_CASE == 0) {
+            if (ll != null) {
+                applyArea(ll[0] as Double, ll[1] as Double);
+                if (!mFetching && mTick - mLastTry >= FETCH_RETRY_S && (mArea == null || mTick - mFetchedAt >= mRefreshS
+                        || Area.distance(mArea as Dictionary, ll[0] as Double, ll[1] as Double) > AREA_REFETCH_M)) {
+                    fetchArea(ll);
+                }
+            } else {
+                mBulletin = null; // ohne Position gilt kein Bericht
+            }
         }
         if (!mDemo && DEBUG_CASE == 0 && ll != null && !mFetching && !mTerrFetching
                 && mTick - mTerrLastTry >= (mTerrFailed ? TERRAIN_RETRY_S : TERRAIN_MIN_GAP_S)
@@ -260,17 +309,11 @@ class SkimateField extends WatchUi.DataField {
             mAspect = TestCases.aspect(DEBUG_CASE);
         }
 
-        // Abgelaufenen Bericht nie weiter zeigen (kein Netz, oder der Dienst hat keinen neuen veröffentlicht).
-        if (mBulletin != null) {
-            var exp = (mBulletin as Dictionary)["exp"];
-            if (exp instanceof Number && exp <= Time.now().value()) {
-                mBulletin = null;
-                mStatus = "Bericht abgelaufen";
-            }
-        }
         if (mBulletin == null) {
             mLevel = 0;
-            mLimit = 0;
+            // Ohne gültigen Bericht vorsichtig: vor jedem Hang ab 30° warnen. Erst wenn feststeht, dass keiner kommt.
+            mLimit = (mFetchDone || mTick >= NO_BULLETIN_S) ? STEEP_DEG : 0;
+            slopeHints();
             return;
         }
         var b = mBulletin as Dictionary;
@@ -278,26 +321,15 @@ class SkimateField extends WatchUi.DataField {
         mLimit = Bulletin.slopeLimit(mLevel);
 
         // Idee 1: Bericht einmal als Vollbild: Demo nach 3 s bzw. beim GPS-Fix, echt nach der ersten Server-Antwort.
-        if (!mBulletinShown && mNoticeShown && mTick - mNoticeTick >= 8 && (mDemo || DEBUG_CASE > 0 ? (haveFix || mTick >= 3) : mFetchDone)) {
-            mBulletinShown = true;
+        // Danach wieder, sobald man in eine andere Region kommt (an der Grenze höchstens alle 5 min).
+        var neu = mShownReg == null || (b["reg"] != null && !(b["reg"] as String).equals(mShownReg) && mTick - mShownTick >= REGION_ALERT_PAUSE_S);
+        if (neu && mNoticeShown && mTick - mNoticeTick >= 8 && (mDemo || DEBUG_CASE > 0 ? (haveFix || mTick >= 3) : mFetchDone)) {
+            mShownReg = b["reg"] != null ? b["reg"] as String : "";
+            mShownTick = mTick;
             pushAlert(new BulletinAlert(b, mTreeline));
         }
 
-        // Idee 3: Hinweis, wenn der Hang voraus steiler ist als die Faustregel für die Stufe.
-        if (mSlopeAhead != null && mLimit > 0 && mSlopeAhead > mLimit && mTick - mLastSlopeAlert >= SLOPE_ALERT_PAUSE_S) {
-            mLastSlopeAlert = mTick;
-            pushAlert(new SlopeAlert(mSlopeAhead, mLimit, mLevel, "Steiler Hang voraus"));
-        }
-
-        // Hang oberhalb: steiler Hang, aus dem eine Lawine bis hierher reichen kann (Server: Alpha-Winkel 24°, 400 m).
-        // Nur beim Hineinkommen melden; steht man selbst im steilen Hang, meldet das schon der Hinweis voraus.
-        var exposed = mAbove > 0 && mLimit != 0 && (mLimit < 0 || mAbove > mLimit)
-            && (mSlopeHere == null || mSlopeHere < mAbove - 5);
-        if (exposed && !mAboveExposed && mTick - mLastAboveAlert >= ABOVE_ALERT_PAUSE_S) {
-            mLastAboveAlert = mTick;
-            pushAlert(new SlopeAlert(mAbove, mLimit, mLevel, "Steiler Hang oberhalb"));
-        }
-        mAboveExposed = exposed;
+        slopeHints();
 
         // Nassschnee: nur wenn der Bericht ihn für diese Exposition und Höhe nennt, ab Mittag, im oder unter Steilgelände.
         if (System.getClockTime().hour >= WET_HOUR && mTick - mLastWetAlert >= WET_ALERT_PAUSE_S
@@ -306,6 +338,27 @@ class SkimateField extends WatchUi.DataField {
             mLastWetAlert = mTick;
             pushAlert(new WetAlert(mAspect, mLevel));
         }
+    }
+
+    // Hang-Hinweise: voraus und oberhalb. Stufe 5 (mLimit -1, Verzicht) warnt ab 30° wie ohne Bericht.
+    function slopeHints() as Void {
+        if (mLimit == 0) { // Stufe 1: keine Grenze aus der Faustregel
+            mAboveExposed = false;
+            return;
+        }
+        var lim = mLimit < 0 ? STEEP_DEG : mLimit;
+        if (mSlopeAhead != null && mSlopeAhead >= lim && mTick - mLastSlopeAlert >= SLOPE_ALERT_PAUSE_S) {
+            mLastSlopeAlert = mTick;
+            pushAlert(new SlopeAlert(mSlopeAhead, mLimit, mLevel, "Steiler Hang voraus"));
+        }
+        // Hang oberhalb: steiler Hang, aus dem eine Lawine bis hierher reichen kann (Server: Alpha-Winkel 24°, 400 m).
+        // Nur beim Hineinkommen melden; steht man selbst im steilen Hang, meldet das schon der Hinweis voraus.
+        var exposed = mAbove >= lim && (mSlopeHere == null || mSlopeHere < mAbove - 5);
+        if (exposed && !mAboveExposed && mTick - mLastAboveAlert >= ABOVE_ALERT_PAUSE_S) {
+            mLastAboveAlert = mTick;
+            pushAlert(new SlopeAlert(mAbove, mLimit, mLevel, "Steiler Hang oberhalb"));
+        }
+        mAboveExposed = exposed;
     }
 
     // Garmin meldet nicht, ob Hinweise für die App eingeschaltet sind. Darum messen: Bei laufender Aktivität einen
@@ -330,10 +383,12 @@ class SkimateField extends WatchUi.DataField {
         }
     }
 
-    function pushAlert(view as WatchUi.DataFieldAlert) as Void {
+    function pushAlert(view as FieldAlert) as Void {
         if (mDebugScreen >= 3) {
             return; // Test-Ansicht: Hauptansicht ohne Hinweise fotografieren (3 hell/Theme, 4 dunkel)
         }
+        mFieldAlert = view;
+        mFieldAlertTick = mTick;
         if (Attention has :vibrate) {
             Attention.vibrate([new Attention.VibeProfile(80, 400), new Attention.VibeProfile(0, 200), new Attention.VibeProfile(80, 400)]);
         }
@@ -406,6 +461,12 @@ class SkimateField extends WatchUi.DataField {
             Draw.checkBegin();
             NoticeAlert.drawAlert(dc);
             if (mTick >= 5 && mTick % 3 == 2) { Draw.checkEnd("notice-field"); }
+            return;
+        }
+        // Garmins Vollbild-Hinweise sind ab Werk aus: Solange keiner nachgewiesen ist, steht die Warnung hier im Feld.
+        if (full && mDebugScreen == 0 && mFieldAlert != null && !AlertProbe.seen && mTick - mFieldAlertTick < FIELD_ALERT_S) {
+            screenMarker("field-alert");
+            (mFieldAlert as FieldAlert).drawIn(dc);
             return;
         }
         // Karte erst zeigen, wenn sie fertig gerechnet ist: Leere Felder sähen aus wie flaches Gelände.
@@ -641,12 +702,22 @@ class SkimateField extends WatchUi.DataField {
 }
 
 // Vollbild-Hinweis mit dem Lawinenbericht (Idee 1).
-class BulletinAlert extends WatchUi.DataFieldAlert {
+// Vollbild-Warnung, die sich auch im Datenfeld selbst zeichnen kann.
+class FieldAlert extends WatchUi.DataFieldAlert {
+    function initialize() {
+        DataFieldAlert.initialize();
+    }
+
+    function drawIn(dc as Graphics.Dc) as Void {
+    }
+}
+
+class BulletinAlert extends FieldAlert {
     var mB as Dictionary;
     var mT as Number;
 
     function initialize(b as Dictionary, treelineM as Number) {
-        DataFieldAlert.initialize();
+        FieldAlert.initialize();
         mB = b;
         mT = treelineM;
     }
@@ -654,6 +725,10 @@ class BulletinAlert extends WatchUi.DataFieldAlert {
     function onUpdate(dc as Graphics.Dc) as Void {
         System.println("SCREEN view=bulletin-alert");
         AlertProbe.seen = true;
+        drawAlert(dc, mB, mT);
+    }
+
+    function drawIn(dc as Graphics.Dc) as Void {
         drawAlert(dc, mB, mT);
     }
 
@@ -674,14 +749,14 @@ class BulletinAlert extends WatchUi.DataFieldAlert {
 }
 
 // Vollbild-Hinweis: Hang voraus steiler als die Faustregel (Idee 3). Neutral formuliert, kein Freigabe-Zustand.
-class SlopeAlert extends WatchUi.DataFieldAlert {
+class SlopeAlert extends FieldAlert {
     var mSlope as Number;
     var mLimit as Number;
     var mLevel as Number;
     var mTitle as String;
 
     function initialize(slope as Number, limit as Number, level as Number, title as String) {
-        DataFieldAlert.initialize();
+        FieldAlert.initialize();
         mSlope = slope;
         mLimit = limit;
         mLevel = level;
@@ -691,6 +766,10 @@ class SlopeAlert extends WatchUi.DataFieldAlert {
     function onUpdate(dc as Graphics.Dc) as Void {
         System.println("SCREEN view=slope-alert");
         AlertProbe.seen = true;
+        drawAlert(dc, mSlope, mLimit, mLevel, mTitle);
+    }
+
+    function drawIn(dc as Graphics.Dc) as Void {
         drawAlert(dc, mSlope, mLimit, mLevel, mTitle);
     }
 
@@ -713,7 +792,7 @@ class SlopeAlert extends WatchUi.DataFieldAlert {
         // Stufe als Kachel mit Namen, mittig.
         var tile = dc.getFontHeight(Graphics.FONT_SMALL);
         var gap = tile / 3;
-        var name = Bulletin.levelName(level);
+        var name = level == 0 ? "Kein Bericht" : Bulletin.levelName(level);
         var nw = dc.getTextWidthInPixels(name, Graphics.FONT_SMALL);
         var x = cx - (tile + gap + nw) / 2;
         var y = (h * 0.535).toNumber();
@@ -722,9 +801,10 @@ class SlopeAlert extends WatchUi.DataFieldAlert {
         Draw.text(dc, "stufe", x + tile + gap, y, Graphics.FONT_SMALL, name, Graphics.TEXT_JUSTIFY_LEFT);
 
         // Regelblock mit Luft.
+        var scope = level == 0 ? "Lawinenlage unbekannt" : (level == 5 ? "Gefahr überall" : "gilt: " + Bulletin.limitScope(level));
         var ry = (h * 0.64).toNumber();
         Draw.text(dc, "regel", cx, ry, small, Draw.fit(dc, ry, small, [Bulletin.ruleText(level, limit), Bulletin.ruleTextShort(level, limit)]), Graphics.TEXT_JUSTIFY_CENTER);
-        Draw.text(dc, "bereich", cx, (h * 0.725).toNumber(), small, title.equals("Steiler Hang oberhalb") ? "kann bis hierher reichen" : "gilt: " + Bulletin.limitScope(level), Graphics.TEXT_JUSTIFY_CENTER);
+        Draw.text(dc, "bereich", cx, (h * 0.725).toNumber(), small, title.equals("Steiler Hang oberhalb") ? "kann bis hierher reichen" : scope, Graphics.TEXT_JUSTIFY_CENTER);
         Draw.text(dc, "selbst", cx, (h * 0.815).toNumber(), small, "Selbst beurteilen", Graphics.TEXT_JUSTIFY_CENTER);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         if (Draw.gDemo) {
@@ -738,12 +818,12 @@ class SlopeAlert extends WatchUi.DataFieldAlert {
 }
 
 // Hinweis Nassschnee: nur wenn der Bericht Nassschnee für Exposition und Höhe nennt, ab Mittag.
-class WetAlert extends WatchUi.DataFieldAlert {
+class WetAlert extends FieldAlert {
     var mAspect as Number;
     var mLevel as Number;
 
     function initialize(aspect as Number, level as Number) {
-        DataFieldAlert.initialize();
+        FieldAlert.initialize();
         mAspect = aspect;
         mLevel = level;
     }
@@ -751,6 +831,10 @@ class WetAlert extends WatchUi.DataFieldAlert {
     function onUpdate(dc as Graphics.Dc) as Void {
         System.println("SCREEN view=wet-alert");
         AlertProbe.seen = true;
+        drawAlert(dc, mAspect, mLevel);
+    }
+
+    function drawIn(dc as Graphics.Dc) as Void {
         drawAlert(dc, mAspect, mLevel);
     }
 

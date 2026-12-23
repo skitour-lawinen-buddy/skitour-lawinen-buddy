@@ -23,7 +23,7 @@ Editions: `monkey.jungle` = Dev, `lab.jungle` = the app in the store, `pub.jungl
 icon, app ID and `Edition.PUB` (public editions get only bulletins with a confirmed licence).
 
 Server: `python3 server/skimate_api.py` (standard library only, port `SKIMATE_API_PORT`, default 8781).
-`GET /bulletin?lat=..&lon=..[&pub=1]`, `GET /terrain?lat=..&lon=..`.
+`GET /bulletin?lat=..&lon=..[&pub=1]`, `GET /area?lat=..&lon=..[&pub=1]`, `GET /terrain?lat=..&lon=..`.
 
 ## Pull requests
 

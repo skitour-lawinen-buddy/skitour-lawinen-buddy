@@ -330,13 +330,48 @@ def bulletin_for(lat, lon, pub=False):
     hit = find_region(lat, lon)
     if hit is None:
         return {"v": 1, "err": "region"}
-    prefix, rid = hit
+    return bulletin_region(hit[0], hit[1], pub)
+
+
+def bulletin_region(prefix, rid, pub=False):
     if prefix in LOCKED or _gesperrt(prefix, rid) or (pub and prefix not in PUBLIC_OK):
         return {"v": 1, "err": "lizenz", "reg": rid}
     b, current = pick_bulletin(prefix, rid)
     if b is None or not current:  # abgelaufene Berichte nie ausliefern, die Uhr zeigt dann "Noch kein Bericht"
         return {"v": 1, "err": "bericht", "reg": rid}
     return compact(b, rid, current, prefix)
+
+
+AREA_N = 41         # Felder je Seite
+AREA_STEP_M = 500   # Feldgröße: 41 x 500 m = rund 10 km in jede Richtung
+
+
+def area_for(lat, lon, pub=False):
+    """Alle Berichte im Umkreis: Raster mit Regionsnummern plus Liste der Berichte (Format a1, siehe source/Area.mc).
+
+    So kennt die Uhr auch ohne Empfang den Bericht, der an ihrer Position gilt. "g": Zeilen Süd->Nord, Spalten West->Ost,
+    ein Zeichen je Feld: "0" keine Region, sonst chr(48 + Nummer), Nummer 1 = erster Eintrag in "l".
+    """
+    h = AREA_N // 2
+    dlat = AREA_STEP_M / 111320.0
+    dlon = AREA_STEP_M / (111320.0 * math.cos(math.radians(lat)))
+    box = (lon - (h + 1) * dlon, lat - (h + 1) * dlat, lon + (h + 1) * dlon, lat + (h + 1) * dlat)
+    near = [(p, rid, b, polys) for p in PREFIXES for rid, b, polys in regions(p)
+            if b[0] <= box[2] and b[2] >= box[0] and b[1] <= box[3] and b[3] >= box[1]]
+    ids, out, last = {}, [], None
+    for j in range(AREA_N):
+        y = lat + (j - h) * dlat
+        for i in range(AREA_N):
+            x = lon + (i - h) * dlon
+            hit = None
+            for c in ([last] if last else []) + near:  # Nachbarfelder liegen meist in derselben Region
+                if c[2][0] <= x <= c[2][2] and c[2][1] <= y <= c[2][3] and any(_in_polygon(x, y, q) for q in c[3]):
+                    hit = c
+                    break
+            last = hit
+            out.append("0" if hit is None else chr(48 + ids.setdefault((hit[0], hit[1]), len(ids) + 1)))
+    lst = [bulletin_region(p, rid, pub) for p, rid in ids]
+    return {"v": 1, "a": 1, "lat": round(lat, 4), "lon": round(lon, 4), "st": AREA_STEP_M, "n": AREA_N, "g": "".join(out), "l": lst}
 
 
 # ---------- HTTP ----------
@@ -346,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/health":
             return self._send(200, {"ok": True})
-        if u.path not in ("/bulletin", "/terrain"):
+        if u.path not in ("/bulletin", "/area", "/terrain"):
             return self._send(404, {"err": "not found"})
         q = parse_qs(u.query)
         try:
@@ -356,7 +391,11 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, ValueError, IndexError):
             return self._send(400, {"v": 1, "err": "lat/lon"})
         try:
-            self._send(200, bulletin_for(lat, lon, q.get("pub", ["0"])[0] == "1") if u.path == "/bulletin" else terrain.grid(lat, lon))
+            pub = q.get("pub", ["0"])[0] == "1"
+            if u.path == "/terrain":
+                self._send(200, terrain.grid(lat, lon))
+            else:
+                self._send(200, (area_for if u.path == "/area" else bulletin_for)(lat, lon, pub))
         except Exception as e:  # nie mit Stacktrace an die Uhr
             print(f"fehler: {type(e).__name__}", file=sys.stderr)  # keine Position ins Journal
             self._send(200, {"v": 1, "err": "server"})

@@ -3,9 +3,9 @@
 ```
 Watch (Connect IQ data field)          Server (Python, stdlib only)            Public data
 ──────────────────────────────         ──────────────────────────────          ─────────────────────────
-SkimateField.compute()  ── GPS ──►  GET /bulletin?lat&lon[&pub=1]  ──►  EAWS regions (GeoJSON)
-                                       find region, fetch CAAMLv6,          CAAMLv6 bulletins
-                                       compress to format v1
+SkimateField.compute()  ── GPS ──►  GET /area?lat&lon[&pub=1]      ──►  EAWS regions (GeoJSON)
+                                       41×41 grid of regions, 500 m,        CAAMLv6 bulletins
+                                       with all their bulletins (a1)
                         ── GPS ──►  GET /terrain?lat&lon            ──►  Copernicus DEM GLO-30 (COG,
                                        25×25 grid, 25 m, format v2          HTTP range requests)
 SkimateField.onUpdate() ◄─ JSON ──
@@ -17,11 +17,14 @@ SkimateField.onUpdate() ◄─ JSON ──
 - `SkimateField.mc` decides which screen shows: main view, bulletin hint (new region or day), slope hint (≥30° now,
   ahead or above), wet-snow hint, slope map when standing, climb view.
 - `Bulletin.mc` decodes format v1: level low/high, elevation border, up to 3 problems with aspect bitmask.
+- `Area.mc` picks the bulletin for the current position from the area around the last download (format a1: a grid of region
+  numbers and one format v1 bulletin per region). It runs every second, so changing regions works without reception.
 - `Terrain.mc` decodes format v2 (3 characters per cell: slope, aspect, steepest slope above that can reach the cell).
 - `Draw.mc` keeps text inside the round display (chord fitting). `TestCases.mc` + `DebugCfg.mc` give fixed test
   screens for the simulator (`tools/build.sh <device> <view> <case>`).
-- The bulletin is refreshed hourly (retry after 2 min on error) and stored on the watch; without connection the last
-  bulletin is used until it expires. Terrain is fetched at most every 15 s.
+- The area is refreshed hourly or after 4 km (retry after 2 min on error) and stored on the watch. Without connection its
+  bulletins are used until they expire. Outside the area, or without a position, the watch shows no danger level.
+- Without a bulletin, and at danger level 5, the slope hint starts at 30°. A request without an answer is given up after 60 s. Terrain is fetched at most every 15 s.
 
 ## Editions
 Same code, three `*.jungle` files: Dev (`monkey.jungle`), the app in the store (`lab.jungle`), a spare listing that is not published (`pub.jungle`).
