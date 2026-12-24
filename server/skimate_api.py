@@ -35,6 +35,13 @@ PREFIXES = [
     "AT-02", "AT-03", "AT-04", "AT-05", "AT-06", "AT-07", "AT-08", "DE-BY", "CH",
     "IT-32-BZ", "IT-32-TN", "IT-21", "IT-23", "IT-25", "IT-34", "IT-57", "SI", "FR",
 ]
+# Dateien der Warndienste selbst, gleiches Format. Die Sammelstelle hinkt beim Ausgabewechsel (17 Uhr) einige Minuten nach; diese hier
+# sind pünktlich da. Gefragt werden sie nur, wenn sonst kein gültiger Bericht vorliegt. AINEVA (übriges Italien), FR, SI: nur Sammelstelle.
+_LAW = "https://static.{}.lawinen-warnung.eu/bulletins/latest/{}_de_CAAMLv6.json"
+_EUR = "https://avalanche.report/bulletins/latest/EUREGIO_de_CAAMLv6.json"
+OFFICIAL_URL = {"AT-07": _EUR, "IT-32-BZ": _EUR, "IT-32-TN": _EUR, "AT-02": "https://avalanche.report/bulletins/latest/AT-02_de_CAAMLv6.json",
+                "CH": "https://aws.slf.ch/api/bulletin/caaml/de/json",
+                **{p: _LAW.format(p.lower(), p) for p in ("AT-03", "AT-04", "AT-05", "AT-06", "AT-08", "DE-BY")}}
 REGION_TTL_S = 7 * 24 * 3600
 BULLETIN_TTL_S = 5 * 60  # kurz: um 17 Uhr wechseln die Berichte, Zwischenausgaben sollen schnell da sein
 STALE_S = 15 * 60     # so alt darf ein Bericht sein, den die Uhr sofort bekommt, während im Hintergrund neu geholt wird
@@ -83,7 +90,10 @@ REGION_NAMES = {
     "FR-67": "Aure-Louron", "FR-68": "Luchonnais", "FR-69": "Couserans", "FR-70": "Haute-Ariege",
     "FR-72": "Orlu St Barthelemy", "FR-73": "Capcir-Puymorens", "FR-74": "Cerdagne-Canigou",
 }
-SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04": "LWD Oberösterreich", "AT-08": "LWD Vorarlberg"}
+SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04": "LWD Oberösterreich", "AT-08": "LWD Vorarlberg",
+                # wie in der Sammelstelle; die Dateien der Warndienste selbst nennen den Namen nicht
+                "AT-02": "LWD Kärnten", "AT-03": "LWD Niederösterreich", "AT-05": "LWD Salzburg", "AT-06": "LWD Steiermark", "AT-07": "LWD Tirol",
+                "DE-BY": "LWD Bayern", "IT-32-BZ": "AINEVA Provinz Bozen", "IT-32-TN": "AINEVA Trentino"}
 # Vorarlberg (mit Erlaubnis des Warndienstes, 24.12.2026, keine CC-Lizenz): Veröffentlichungszeit und Gültigkeitsende müssen sichtbar sein. Die Zeit
 # steht in der Kopfzeile anstelle des Tages, das Ende zeigt die Uhr im Bericht („Gilt bis …“).
 SHOW_PUBLISHED = {"AT-08"}
@@ -193,6 +203,9 @@ def pick_region(hits, pub, memo=None):
 
 
 def _fetch_bulletins(prefix, day):
+    if day == "amtlich":
+        return [b for b in json.loads(_get(OFFICIAL_URL[prefix]))["bulletins"]
+                if any(str(r.get("regionID", "")).startswith(prefix) for r in b.get("regions", []))] or None
     for lang in (".de", ""):
         try:
             return json.loads(_get(BULLETIN_URL.format(d=day, p=prefix, lang=lang)))["bulletins"]
@@ -204,6 +217,8 @@ def _fetch_bulletins(prefix, day):
 
 def _wait_s(day, data):
     """So lange gilt ein Abruf als frisch. Der Bericht für morgen erscheint nachmittags: bis dahin seltener nachsehen."""
+    if day == "amtlich":
+        return MISS_TTL_S   # wird nur in der Lücke gebraucht: jede Minute nachsehen
     if data:
         return BULLETIN_TTL_S
     now = datetime.now(TZ)
@@ -290,7 +305,7 @@ def _warm():
             with _lock:
                 keys = [(p, d) for p, t in _used.items() if now - t < WARM_S for d in days]
                 due = [k for k in keys if k not in _bulletins or now >= _bulletins[k][2]]
-                for k in [k for k in _bulletins if k[1] < days[2]]:
+                for k in [k for k in _bulletins if k[1] < days[2] and k[1] != "amtlich"]:
                     del _bulletins[k]
                     _gates.pop(k, None)
             for k in due:
@@ -310,11 +325,12 @@ def pick_bulletin(prefix, rid, now=None):
     beschreibt den laufenden Tag. Bei gleichem Ende gewinnt der zuletzt veröffentlichte (außerplanmäßige Ausgabe).
     """
     now = now or datetime.now(timezone.utc)
-    for wait in (False, True):  # erst mit dem, was da ist; nur ohne gültigen Bericht auf fehlende Tage warten
-        best = None
+    # Erst mit dem, was da ist; ohne gültigen Bericht auf fehlende Tage warten; dann beim Warndienst selbst nachsehen.
+    for step in (0, 1, 2) if prefix in OFFICIAL_URL else (0, 1):
+        best = None if step < 2 else best
         valid = []
-        for day in _days(now):
-            for b in bulletins(prefix, day, wait) or []:
+        for day in _days(now) if step < 2 else ["amtlich"]:
+            for b in bulletins(prefix, day, step > 0) or []:
                 if not any(r.get("regionID") == rid for r in b.get("regions", [])):
                     continue
                 vt = b.get("validTime", {})
