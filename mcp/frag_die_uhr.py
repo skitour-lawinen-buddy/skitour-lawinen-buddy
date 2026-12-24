@@ -14,7 +14,9 @@ import os
 import sys
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from zoneinfo import ZoneInfo
 
 API = os.environ.get("SKIMATE_API", "https://ski-api-178-104-192-41.sslip.io")
 UA = "frag-die-uhr-mcp/1 (open source)"
@@ -22,11 +24,13 @@ PROTOCOL = "2025-06-18"
 MAX_BATCH = 10
 DISCLAIMER = ("For information only. The bulletin covers a region, not the single slope. Slope angles come from "
               "terrain data without snow: some slopes are shown as much less steep than they are. This does not detect avalanche danger "
-              "and never says a slope is safe. Decide yourself, in the field.")
+              "and never says a slope is safe. It replaces neither the official avalanche bulletin nor your own assessment. Decide yourself, in the field.")
 
 LEVEL = {1: "1 low", 2: "2 moderate", 3: "3 considerable", 4: "4 high", 5: "5 very high"}
 PROBLEM = {"ns": "new snow", "ws": "wind slab", "pw": "persistent weak layers", "we": "wet snow",
            "gl": "gliding snow", "co": "cornices"}
+# Services that ask for their full name and a link.
+SOURCE_FULL = {"LWD Vorarlberg": "Lawinenwarndienst Vorarlberg, https://at-08.lawinen-warnung.eu"}
 ASPECTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 LATLON = {"type": "object", "properties": {
@@ -61,6 +65,10 @@ def _obj(v):
     return v if isinstance(v, dict) else {}
 
 
+def _time(t):
+    return datetime.fromtimestamp(t, ZoneInfo("Europe/Vienna")).strftime("%d.%m.%Y %H:%M (Vienna time)")
+
+
 def _aspects(mask):
     if mask == 0xFF:
         return "all aspects"
@@ -81,7 +89,9 @@ def bulletin_text(lat, lon):
                 "Please read it on the warning service's own website.")
     if err == "bericht":
         return f"Region {b.get('reg')}: no bulletin published."
-    lines = [f"Region: {b['name']} ({b['reg']}), valid until {b['day']}"]
+    # "day" is display text for the watch (for some services the time of issue), so the end always comes from "exp".
+    until = _time(b["exp"]) if b.get("exp") else b["day"]
+    lines = [f"Region: {b['name']} ({b['reg']}), valid until {until}" + (f", published {_time(b['pub'])}" if b.get("pub") else "")]
     if b.get("alt"):
         lines.append("WARNING: no bulletin for today, this is the most recent one.")
     if b["lo"] == b["hi"] or not b.get("bd"):
@@ -102,7 +112,8 @@ def bulletin_text(lat, lon):
         lines.append(f"Problem: {PROBLEM.get(p['t'], p['t'])}, {_aspects(p['a'])}{rng}")
     if not problems:
         lines.append("No avalanche problem given in the data, see the original bulletin.")
-    lines.append(f"Source: {b.get('src', 'EAWS')}" + (f", licence {b['lic']}" if b.get("lic") else ""))
+    src = b.get("src", "EAWS")
+    lines.append(f"Source: {SOURCE_FULL.get(src, src)}" + (f", licence {b['lic']}" if b.get("lic") else ""))
     lines.append(DISCLAIMER)
     return "\n".join(lines)
 
