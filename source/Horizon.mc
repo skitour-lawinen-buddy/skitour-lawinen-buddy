@@ -332,7 +332,12 @@ module Horizon {
             full = name + elev(p, treelineM);
         }
         var room = Draw.chordW(dc, y, dc.getFontHeight(ft) * 8 / 10) - s * 3 / 2 - 2;
-        var t = dc.getTextWidthInPixels(full, ft) <= room ? full : name;
+        var t = full;
+        if (dc.getTextWidthInPixels(t, ft) > room) { // „Waldgrenze“ ist lang: erst kürzen, die Höhe nur im Notfall weglassen
+            var i = full.find("Waldgrenze");
+            t = i == null ? name : full.substring(0, i) + "Waldgr.";
+            if (dc.getTextWidthInPixels(t, ft) > room) { t = name; }
+        }
         var x = dc.getWidth() / 2 - (s * 3 / 2 + dc.getTextWidthInPixels(t, ft)) / 2;
         layers(dc, x, y, s, fg);
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
@@ -387,7 +392,8 @@ module BulletinView {
         var sn = b["short"] != null ? b["short"] as String : nm;
         Horizon.bold(dc, "kopf", 0.105, [nm, sn], Graphics.COLOR_WHITE);
         var v = Bulletin.validText(b);
-        Horizon.row(dc, "gilt", 0.18, v.length() > 0 ? [v] : [b["day"]], Horizon.grey(3, Graphics.COLOR_WHITE));
+        var i = Bulletin.issueText(b);
+        Horizon.row(dc, "gilt", 0.18, i.length() > 0 ? ["Ausgabe " + i, i] : (v.length() > 0 ? [v] : [b["day"]]), Horizon.grey(3, Graphics.COLOR_WHITE));
     }
 
     // Berg links mit den Ziffern, rechts die Wörter. Eine Stufe für alle Höhen: ein ganzer Berg.
@@ -432,7 +438,10 @@ module BulletinView {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         Draw.text(dc, "wort", x, y - d, Horizon.font(Horizon.F_WORD), Bulletin.levelName(lv), Graphics.TEXT_JUSTIFY_LEFT);
         dc.setColor(Horizon.grey(3, Graphics.COLOR_WHITE), Graphics.COLOR_TRANSPARENT);
-        Draw.text(dc, "wo", x, y + d, Horizon.font(Horizon.F_TEXT), where, Graphics.TEXT_JUSTIFY_LEFT);
+        var ft = Horizon.font(Horizon.F_TEXT);
+        var room = dc.getWidth() / 2 + Draw.chordW(dc, y + d, dc.getFontHeight(ft)) / 2 - x - dc.getWidth() / 60;
+        if (dc.getTextWidthInPixels(where, ft) > room) { ft = Horizon.font(Horizon.F_LABEL); }
+        Draw.text(dc, "wo", x, y + d, ft, where, Graphics.TEXT_JUSTIFY_LEFT);
     }
 
     // Unten: Rose des Hauptproblems, daneben Name und Höhe, darunter ein zweites Problem.

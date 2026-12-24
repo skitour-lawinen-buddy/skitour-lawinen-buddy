@@ -21,6 +21,7 @@ and you can help, with or without your own AI assistant.
 
 > ⛰️ **Set your altimeter before every tour.** The danger level depends on your altitude. Since 0.9.1 the watch compares the altimeter
 > with loaded terrain data. If it is off by more than 150 m, it shows "HÖHE PRÜFEN" (check altitude) and uses the higher level.
+> Since 0.9.2 it always shows the higher of the two official levels near the elevation boundary: 100 m above and below, 200 m at the treeline.
 
 *Deutsch weiter unten.*
 
@@ -119,6 +120,7 @@ gern auch mit dem eigenen KI-Assistenten.
 
 > ⛰️ **Stell deinen Höhenmesser vor jeder Tour richtig ein.** Die Lawinenstufe hängt von deiner Höhe ab. Seit 0.9.1 vergleicht die
 > Uhr ihn mit geladenem Gelände. Weicht er mehr als 150 m ab, steht dort „HÖHE PRÜFEN“, und es gilt die höhere Stufe.
+> Seit 0.9.2 zeigt sie nahe der Höhengrenze im Bericht immer die höhere der beiden amtlichen Stufen: 100 m darüber und darunter, an der Waldgrenze 200 m.
 
 **Wo es einen Bericht gibt:** Tirol, Südtirol, Trentino, Salzburg, Kärnten, Steiermark, Niederösterreich, Oberösterreich
 (Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Vorarlberg

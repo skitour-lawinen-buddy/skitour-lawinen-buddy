@@ -27,13 +27,10 @@ class SkimateField extends WatchUi.DataField {
     const MAP_STILL_S = 5;     // so lange stehen, dann Karte
     const MAP_MOVE_S = 3;      // so lange gehen, dann wieder die Zahl
     // Bericht vom Server (server/skimate_api.py) über das Handy; Datenfelder dürfen das ab API 5.0 im Vordergrund.
-    const API_URL = "https://ski-api-178-104-192-41.sslip.io/area";
     const FETCH_RETRY_S = 120;    // nach Fehler erneut versuchen
     const FETCH_REFRESH_S = 3600; // stündlich auffrischen (Abendbericht, Zwischenausgabe)
     const AREA_REFETCH_M = 4000.0; // neu laden, sobald man so weit von der Mitte weg ist (geladen sind rund 10 km)
     // Gelände (Hangneigung) als Raster um die Position; neu holen, wenn man sich vom Rastermittelpunkt entfernt.
-    const TERRAIN_URL = "https://ski-api-178-104-192-41.sslip.io/terrain";
-    const TILE_URL = "https://ski-api-178-104-192-41.sslip.io/tile"; // Hangneigung zum Mitnehmen (Tiles.mc)
     const TILE_GAP_S = 8;
     const TILE_RETRY_S = 180;
     const TILE_SHOW_S = 40; // so lange nach der letzten Kachel bleibt die Lade-Anzeige
@@ -164,7 +161,7 @@ class SkimateField extends WatchUi.DataField {
             if (Edition.PUB) {
                 q["pub"] = "1"; // öffentliche App: nur lizenzierte Warndienste (Ternär mit zwei Dictionaries ließ monkeyc -r abstürzen)
             }
-            Communications.makeWebRequest(API_URL, q,
+            Communications.makeWebRequest(Net.url(0, "/area"), q,
                 { :method => Communications.HTTP_REQUEST_METHOD_GET,
                   :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
                 method(:onArea));
@@ -178,6 +175,7 @@ class SkimateField extends WatchUi.DataField {
         mFetching = false;
         mFetchDone = true;
         System.println("AREA code=" + code);
+        Net.result(0, code);
         if (code == 200 && Area.valid(data)) {
             mArea = data as Dictionary;
             mFetchedAt = mTick;
@@ -209,7 +207,7 @@ class SkimateField extends WatchUi.DataField {
         mTerrFetching = true;
         mTerrLastTry = mTick;
         try {
-            Communications.makeWebRequest(TERRAIN_URL,
+            Communications.makeWebRequest(Net.url(1, "/terrain"),
                 { "lat" => (ll[0] as Double).format("%.4f"), "lon" => (ll[1] as Double).format("%.4f") },
                 { :method => Communications.HTTP_REQUEST_METHOD_GET,
                   :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
@@ -222,6 +220,7 @@ class SkimateField extends WatchUi.DataField {
     function onTerrain(code as Number, data as Dictionary or String or Null) as Void {
         mTerrFetching = false;
         System.println("TERRAIN code=" + code);
+        Net.result(1, code);
         var g = null;
         if (code == 200 && data instanceof Dictionary) {
             g = Terrain.fromServer(data);
@@ -241,7 +240,7 @@ class SkimateField extends WatchUi.DataField {
         mTileLastTry = mTick;
         mTileAt = at;
         try {
-            Communications.makeWebRequest(TILE_URL,
+            Communications.makeWebRequest(Net.url(2, "/tile"),
                 { "lat" => (at[0] as Double).format("%.4f"), "lon" => (at[1] as Double).format("%.4f") },
                 { :method => Communications.HTTP_REQUEST_METHOD_GET,
                   :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
@@ -267,6 +266,7 @@ class SkimateField extends WatchUi.DataField {
         }
         mTileWaitS = ok ? TILE_GAP_S : TILE_RETRY_S;
         if (ok) { mTileOkTick = mTick; }
+        Net.result(2, code);
         System.println("TILE code=" + code + " gespeichert=" + Tiles.index().size());
     }
 
@@ -301,6 +301,7 @@ class SkimateField extends WatchUi.DataField {
             mFetching = false;
             mFetchDone = true;
             mAreaFails += 1;
+            Net.result(0, 0);
             if (mArea == null) { mStatus = "Kein Netz"; }
         }
         if (mTerrFetching && mTick - mTerrLastTry >= REQUEST_LOST_S) {
@@ -308,8 +309,10 @@ class SkimateField extends WatchUi.DataField {
             mTerrFetching = false;
             mTerrFailed = true;
             mTerrFails += 1;
+            Net.result(1, 0);
         }
         if (mTileFetching && mTick - mTileLastTry >= REQUEST_LOST_S) {
+            Net.result(2, 0);
             mTileFetching = false;
             mTileWaitS = TILE_RETRY_S;
         }
@@ -416,9 +419,9 @@ class SkimateField extends WatchUi.DataField {
             return;
         }
         var b = mBulletin as Dictionary;
-        mLevel = Bulletin.levelAt(b, mAlt, mTreeline);
+        mLevel = Bulletin.levelNear(b, mAlt, mTreeline);
         if (altOff()) { // Höhenmesser unglaubwürdig: im Zweifel die höhere der beiden Stufen
-            var l2 = Bulletin.levelAt(b, mAlt - mAltErr, mTreeline);
+            var l2 = Bulletin.levelNear(b, mAlt - mAltErr, mTreeline);
             if (l2 > mLevel) { mLevel = l2; }
         }
         mLimit = Bulletin.slopeLimit(mLevel);
