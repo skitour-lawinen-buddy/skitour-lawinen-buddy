@@ -48,6 +48,20 @@ module Bulletin {
         return b["lo"] as Number;
     }
 
+    // Stufe für die Uhr: Rund um die Höhengrenze gilt immer die höhere. Höhenmesser und Grenze sind beide nur ungefähr;
+    // die Waldgrenze liegt je nach Gebiet verschieden hoch, daher dort der größere Abstand.
+    const NEAR_M = 100;
+    const NEAR_TREELINE_M = 200;
+
+    function near(bound) as Number { return "WG".equals(bound) ? NEAR_TREELINE_M : NEAR_M; }
+
+    function levelNear(b as Dictionary, altM as Number, treelineM as Number) as Number {
+        var d = near(b["bd"]);
+        var up = levelAt(b, altM + d, treelineM);
+        var dn = levelAt(b, altM - d, treelineM);
+        return up > dn ? up : dn;
+    }
+
     // Nennt der Bericht Nassschnee für diese Exposition/Höhe? (Exposition unbekannt: nein, kein Hinweis ins Blaue.)
     function wetHere(b as Dictionary, aspectIdx as Number, altM as Number, treelineM as Number) as Boolean {
         if (aspectIdx < 0) {
@@ -61,7 +75,8 @@ module Bulletin {
             }
             var lb = boundM(p["lb"], treelineM);
             var ub = boundM(p["ub"], treelineM);
-            if ((lb == null || altM >= lb) && (ub == null || altM < ub)) {
+            // Gleicher Abstand wie bei der Stufe: lieber ein Hinweis zu viel.
+            if ((lb == null || altM >= lb - near(p["lb"])) && (ub == null || altM < ub + near(p["ub"]))) {
                 return true;
             }
         }
@@ -118,6 +133,17 @@ module Bulletin {
         return "Gilt bis " + t.day.format("%d") + "." + (t.month as Number).format("%d") + "., " + uhr + " Uhr";
     }
 
+    // Ausgabe und Ende zusammen, wenn der Warndienst die Veröffentlichung sichtbar haben will: "23.12. 17h bis 24.12. 17h".
+    function issueText(b as Dictionary) as String {
+        if (!(b["pub"] instanceof Number) || !(b["exp"] instanceof Number)) { return ""; }
+        return shortTime(b["pub"] as Number) + " bis " + shortTime(b["exp"] as Number);
+    }
+
+    function shortTime(s as Number) as String {
+        var t = Time.Gregorian.info(new Time.Moment(s), Time.FORMAT_SHORT);
+        return t.day.format("%d") + "." + (t.month as Number).format("%d") + ". " + t.hour.format("%d") + (t.min == 0 ? "h" : ":" + t.min.format("%02d"));
+    }
+
     // Quelle mit Lizenz, falls bekannt: "LWD Tirol · CC BY 4.0".
     function sourceText(b as Dictionary) as String {
         var src = b["src"] != null ? b["src"] as String : "";
@@ -131,6 +157,7 @@ module Bulletin {
     }
 
     function boundText(b, treelineM as Number) as String {
+        if ("WG".equals(b)) { return "Waldgrenze"; } // so steht es im Bericht; Meter wären unsere Annahme
         var m = boundM(b, treelineM);
         return m == null ? "" : m.format("%d") + " m";
     }
