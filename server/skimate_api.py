@@ -65,8 +65,8 @@ LICENSES = {
 # Slowenien: amtliche Seite zeigte am 22.12. keinen aktuellen Bericht, Vergleich daher nicht möglich.
 PENDING = {"FR", "SI"}
 # Weiterverwendung mit Quellenangabe erlaubt, ohne CC-Lizenz: Frankreich (Etalab 2.0, Quelle Météo-France), Slowenien (Quelle ARSO).
-# Öffentliche App (?pub=1) bekommt nur diese Dienste; Vorarlberg unklar (Anfrage vom 22.12.2026 läuft).
-PUBLIC_OK = (set(LICENSES) | {"FR", "SI"}) - PENDING
+# Öffentliche App (?pub=1) bekommt nur diese Dienste. Vorarlberg: mit Erlaubnis des Warndienstes (24.12.2026), ohne CC-Lizenz.
+PUBLIC_OK = (set(LICENSES) | {"FR", "SI", "AT-08"}) - PENDING
 # Für alle Fassungen gesperrt, auch Tester und Dev (z. B. SKIMATE_API_LOCKED="AT-08", solange der Dienst nicht geantwortet hat).
 LOCKED = {x for x in os.environ.get("SKIMATE_API_LOCKED", "").split(",") if x}
 # Sperrdatei des täglichen Abgleichs (abgleich.py): {"DE-BY": "Grund", "FR-03": "Grund"} sperrt Dienst oder einzelne Region.
@@ -83,7 +83,12 @@ REGION_NAMES = {
     "FR-67": "Aure-Louron", "FR-68": "Luchonnais", "FR-69": "Couserans", "FR-70": "Haute-Ariege",
     "FR-72": "Orlu St Barthelemy", "FR-73": "Capcir-Puymorens", "FR-74": "Cerdagne-Canigou",
 }
-SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04": "LWD Oberösterreich"}
+SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04": "LWD Oberösterreich", "AT-08": "LWD Vorarlberg"}
+# Vorarlberg (mit Erlaubnis des Warndienstes, 24.12.2026, keine CC-Lizenz): Veröffentlichungszeit und Gültigkeitsende müssen sichtbar sein. Die Zeit
+# steht in der Kopfzeile anstelle des Tages, das Ende zeigt die Uhr im Bericht („Gilt bis …“).
+SHOW_PUBLISHED = {"AT-08"}
+SHORT_NAMES = {"Bregenzerwaldgebirge": "Bregenzerwald", "Allgäuer Alpen West": "Allgäu West", "Lechquellengebirge": "Lechquellen",
+               "Voralpenbereich": "Voralpen"}
 
 _lock = threading.Lock()
 _regions = {}    # Präfix -> (geladen_um, [(id, bbox, polygone)])
@@ -333,6 +338,8 @@ def _bound(v):
 
 def _short(name):
     """Kurzname für den Kopf der Uhr (Platz für etwa 11 Zeichen neben dem Datum)."""
+    if name in SHORT_NAMES:
+        return SHORT_NAMES[name]
     if name.startswith("Totes Gebirge"):
         return "Totes Geb."  # nur "Totes" liest sich auf der Uhr falsch
     cut = name.split(",")[0]
@@ -342,6 +349,12 @@ def _short(name):
     if len(cut) <= 11:
         return cut
     return cut.split(" ")[0]  # nicht abschneiden ("Werdenfelse"), die Uhr kürzt bei Bedarf selbst mit "…"
+
+
+def _published(b):
+    """Veröffentlicht, in Ortszeit und so kurz, dass der Gebietsname daneben passt: "23.12. 17h" bzw. "23.12. 8:30"."""
+    t = _ts(b.get("publicationTime") or b["validTime"]["startTime"]).astimezone(TZ)
+    return t.strftime("%d.%m. ") + (f"{t.hour}h" if t.minute == 0 else f"{t.hour}:{t.minute:02d}")
 
 
 def compact(b, rid, current, prefix=""):
@@ -403,10 +416,11 @@ def compact(b, rid, current, prefix=""):
     end = _ts(b["validTime"]["endTime"]).astimezone(TZ)
     out = {
         "v": 1, "reg": rid, "name": name, "short": _short(name),
-        "day": end.strftime("%d.%m."), "lo": lo, "hi": hi, "bd": bd,
+        "day": _published(b) if prefix in SHOW_PUBLISHED else end.strftime("%d.%m."), "lo": lo, "hi": hi, "bd": bd,
         "p": probs,
         "src": SOURCE_NAMES.get(prefix) or (b.get("source", {}).get("provider", {}).get("name") or "EAWS")[:20],
         "exp": int(end.timestamp()),
+        **({"pub": int(_ts(b.get("publicationTime") or b["validTime"]["startTime"]).timestamp())} if prefix in SHOW_PUBLISHED else {}),
     }
     if prefix in LICENSES:
         out["lic"] = LICENSES[prefix]

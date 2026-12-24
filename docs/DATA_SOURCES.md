@@ -24,7 +24,7 @@ The public app (`?pub=1`) only shows bulletins whose publisher allows public dis
 | Styria | AT-06 | CC BY 4.0 ([terms](https://lawine-steiermark.at/kontakt/nutzungsbedingungen)) | ✅ |
 | Lower Austria | AT-03 | CC BY 4.0 ([terms](https://www.lawinenwarndienst-niederoesterreich.at/kontakt/open_data_noe.html)) | ✅ |
 | Upper Austria | AT-04 | CC BY 4.0 ([terms](https://oberoesterreich.avalanche-warnings.eu/open_data.html), checked on 23 December 2026). Daten bereitgestellt vom Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung | ✅ |
-| Vorarlberg | AT-08 | Unclear | ❌ open |
+| Vorarlberg | AT-08 | With permission of the [Lawinenwarndienst Vorarlberg](https://at-08.lawinen-warnung.eu) (24 December 2026), no CC licence. Conditions: name and link the source, show time of issue and end of validity, never show expired bulletins as current, show the official danger level unchanged, state that the app replaces neither the bulletin nor your own assessment | ✅ |
 
 **Note on Slovenia:** ARSO states that information on meteo.arso.gov.si "is public and available for reuse" if the source
 is named (Source: ARSO). This is a general statement for the whole site; avalanche bulletins are not named explicitly

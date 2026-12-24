@@ -8,7 +8,8 @@ and you can help, with or without your own AI assistant.
 > ⚠️ **For information only.** The app shows the official regional avalanche bulletin and slope angles from an
 > elevation model. The bulletin covers a region, not the single slope. Slope angles come from terrain data without
 > snow. The app shows some slopes as much less steep than they are, and for some steep slopes it gives no alert at all
-> ([measured](docs/DATA_SOURCES.md#terrain)). It does not detect avalanche danger and never tells you that a slope is safe. Always make your own
+> ([measured](docs/DATA_SOURCES.md#terrain)). It does not detect avalanche danger and never tells you that a slope is safe. It replaces neither the official
+> bulletin nor your own judgement. Always make your own
 > assessment in the field, with training, equipment and the current bulletin. Without a valid bulletin the
 > app alerts you to slopes of 30° or more; wet snow alerts need a bulletin. At danger level 1 it does not alert you to steep slopes.
 
@@ -41,9 +42,10 @@ Watches: fēnix 7/8/9 and E, epix, Forerunner 265/570/955/965/970, Enduro 3, MAR
 `manifest-pub.xml`).
 
 **Where there is a bulletin:** Tyrol, South Tyrol, Trentino, Salzburg, Carinthia, Styria, Lower Austria, Upper Austria
-(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Bavaria
+(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Vorarlberg
+([Lawinenwarndienst Vorarlberg](https://at-08.lawinen-warnung.eu)), Bavaria
 ([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aosta Valley, Piedmont, Lombardy, Veneto, Marche and
-Switzerland. Bulletins are only available for these warning services. No bulletin yet for Vorarlberg.
+Switzerland. Bulletins are only available for these warning services.
 France and Slovenia are coming soon, we are still checking them against the official bulletins. There the watch shows "Kein Bericht" (no bulletin). You still see the slope angle, and the
 app also alerts you to slopes of 30° or more there. There are no wet snow alerts.
 
@@ -103,7 +105,8 @@ gern auch mit dem eigenen KI-Assistenten.
 
 > ⚠️ **Nur zur Information.** Die App zeigt den amtlichen Lawinenbericht und die Hangneigung aus einem Geländemodell.
 > Der Bericht gilt für eine Region, nicht für den einzelnen Hang. Die Neigung stammt aus Geländedaten ohne
-> Schnee. Steile Hänge zeigt die App teils deutlich zu flach an, und vor manchen warnt sie gar nicht. Die App erkennt keine Lawinengefahr und sagt nie, ob ein Hang sicher ist. Entscheide
+> Schnee. Steile Hänge zeigt die App teils deutlich zu flach an, und vor manchen warnt sie gar nicht. Die App erkennt keine Lawinengefahr und sagt nie, ob ein Hang sicher ist. Sie ersetzt weder
+> den Lawinenbericht noch deine eigene Beurteilung vor Ort. Entscheide
 > selbst und vor Ort, mit Ausbildung, Ausrüstung und dem aktuellen Bericht. Ohne gültigen Bericht warnt die App vor Hängen ab
 > 30°, Hinweise auf Nassschnee kommen nur mit Bericht. Bei Lawinenstufe 1 warnt sie nicht vor steilen Hängen.
 
@@ -118,10 +121,11 @@ gern auch mit dem eigenen KI-Assistenten.
 > Uhr ihn mit geladenem Gelände. Weicht er mehr als 150 m ab, steht dort „HÖHE PRÜFEN“, und es gilt die höhere Stufe.
 
 **Wo es einen Bericht gibt:** Tirol, Südtirol, Trentino, Salzburg, Kärnten, Steiermark, Niederösterreich, Oberösterreich
-(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Bayern
+(Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Vorarlberg
+([Lawinenwarndienst Vorarlberg](https://at-08.lawinen-warnung.eu)), Bayern
 ([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aostatal, Piemont, Lombardei, Venetien, Marken
-und die Schweiz. Einen Bericht gibt es nur für diese Warndienste. Noch ohne Lawinenbericht:
-Vorarlberg. Frankreich und Slowenien kommen bald, wir prüfen sie noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, und
+und die Schweiz. Einen Bericht gibt es nur für diese Warndienste.
+Frankreich und Slowenien kommen bald, wir prüfen sie noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, und
 vor Hängen ab 30° warnt die App auch dort. Hinweise auf Nassschnee gibt es dort nicht.
 
 „Faustregel: Vorsicht ab X°“ und die Hang-Hinweise sind Faustregeln der App und nicht Teil des amtlichen Berichts.
