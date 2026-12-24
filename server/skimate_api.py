@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -36,6 +37,8 @@ PREFIXES = [
 ]
 REGION_TTL_S = 7 * 24 * 3600
 BULLETIN_TTL_S = 5 * 60  # kurz: um 17 Uhr wechseln die Berichte, Zwischenausgaben sollen schnell da sein
+STALE_S = 15 * 60     # so alt darf ein Bericht sein, den die Uhr sofort bekommt, während im Hintergrund neu geholt wird
+WARM_S = 2 * 3600     # so lange nach der letzten Anfrage hält der Server einen Dienst von selbst frisch
 MISS_TTL_S = 60  # gegen 17 Uhr fehlt der neue Bericht einige Minuten: schnell wieder nachsehen
 TZ = ZoneInfo("Europe/Vienna")
 
@@ -84,7 +87,12 @@ SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04
 
 _lock = threading.Lock()
 _regions = {}    # Präfix -> (geladen_um, [(id, bbox, polygone)])
-_bulletins = {}  # (Präfix, Datum) -> (geladen_um, [bulletins] oder None)
+_bulletins = {}  # (Präfix, Datum) -> (geladen_um, [bulletins] oder None, frisch_bis)
+_gates = {}      # (Präfix, Datum) -> Lock, damit derselbe Tag nur einmal zugleich geholt wird
+_running = set() # läuft gerade im Hintergrund
+_used = {}       # Präfix -> zuletzt gefragt
+_pool = ThreadPoolExecutor(max_workers=8)     # Anfragen, auf die eine Uhr wartet
+_pool_bg = ThreadPoolExecutor(max_workers=4)  # nur Auffrischen, darf Uhren nie aufhalten
 
 
 def _get(url, timeout=20):
@@ -154,16 +162,30 @@ def _in_polygon(x, y, poly):
     return _in_ring(x, y, poly[0]) and not any(_in_ring(x, y, hole) for hole in poly[1:])
 
 
-def find_region(lat, lon):
-    """(Präfix, Regions-ID) der Mikroregion, in der die Position liegt, sonst None."""
-    for prefix in PREFIXES:
-        for rid, (x0, y0, x1, y1), polys in regions(prefix):
-            if x0 <= lon <= x1 and y0 <= lat <= y1 and any(_in_polygon(lon, lat, p) for p in polys):
-                return prefix, rid
-    return None
+def _hits(lat, lon, cand):
+    """Alle Regionen [(Präfix, Regions-ID)] aus cand, in denen die Position liegt, in der Reihenfolge von PREFIXES."""
+    return [(c[0], c[1]) for c in cand
+            if c[2][0] <= lon <= c[2][2] and c[2][1] <= lat <= c[2][3] and any(_in_polygon(lon, lat, q) for q in c[3])]
 
 
-# ---------- Berichte ----------
+def find_regions(lat, lon):
+    """Mikroregionen an der Position. Meist eine; an Landesgrenzen überlappen sich amtliche Umrisse stellenweise."""
+    return _hits(lat, lon, ((p, rid, b, polys) for p in PREFIXES for rid, b, polys in regions(p)))
+
+
+def pick_region(hits, pub, memo=None):
+    """Mehrere Regionen am selben Ort: die mit der höheren Gefahrenstufe, bei Gleichstand die erste. Ohne Bericht zählt als 0."""
+    if len(hits) < 2:
+        return hits[0] if hits else None
+    memo = {} if memo is None else memo
+
+    def level(h):
+        if h not in memo:
+            d = bulletin_region(h[0], h[1], pub)
+            memo[h] = (0, 0) if "err" in d else (max(d["lo"], d["hi"]), min(d["lo"], d["hi"]))
+        return memo[h]
+    return max(hits, key=level)   # max nimmt bei Gleichstand den ersten
+
 
 def _fetch_bulletins(prefix, day):
     for lang in (".de", ""):
@@ -175,20 +197,101 @@ def _fetch_bulletins(prefix, day):
     return None
 
 
-def bulletins(prefix, day):
-    key = (prefix, day)
+def _wait_s(day, data):
+    """So lange gilt ein Abruf als frisch. Der Bericht für morgen erscheint nachmittags: bis dahin seltener nachsehen."""
+    if data:
+        return BULLETIN_TTL_S
+    now = datetime.now(TZ)
+    return BULLETIN_TTL_S if day > now.date().isoformat() and now.hour < 13 else MISS_TTL_S
+
+
+def _refresh(key):
+    """Einen Tag eines Dienstes neu holen, je Schlüssel nur einmal zugleich. Fehler: alten Stand behalten, erst später neu versuchen."""
     with _lock:
-        hit = _bulletins.get(key)
-    if hit and time.time() - hit[0] < (BULLETIN_TTL_S if hit[1] else MISS_TTL_S):
-        return hit[1]
-    try:
-        data = _fetch_bulletins(prefix, day)
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        print(f"bericht {prefix} {day}: {e}", file=sys.stderr)
-        return hit[1] if hit else None
+        gate = _gates.setdefault(key, threading.Lock())
+    with gate:
+        with _lock:
+            e = _bulletins.get(key)
+        now = time.time()
+        if e and now < e[2]:        # ein anderer Aufruf war schneller
+            return e
+        try:
+            data = _fetch_bulletins(*key)
+            e = (now, data, now + _wait_s(key[1], data))
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as x:
+            print(f"bericht {key[0]} {key[1]}: {type(x).__name__}", file=sys.stderr)
+            e = (e[0], e[1], time.time() + MISS_TTL_S) if e else (0, None, time.time() + 20)
+        with _lock:
+            _bulletins[key] = e
+        return e
+
+
+def _sync_needed(e, now):
+    """Muss die Anfrage warten? Nein, solange der Stand frisch ist oder ein vorhandener Bericht höchstens STALE_S alt."""
+    return e is None or (now >= e[2] and (not e[1] or now - e[0] > STALE_S))
+
+
+def bulletins(prefix, day, wait=True):
+    """Berichte eines Dienstes für einen Tag. Vorhandenes sofort, Auffrischen im Hintergrund; Abgelaufenes siebt pick_bulletin aus.
+    wait=False: auch auf einen Tag, der beim letzten Mal noch fehlte, nicht warten."""
+    key, now = (prefix, day), time.time()
     with _lock:
-        _bulletins[key] = (time.time(), data)
-    return data
+        e = _bulletins.get(key)
+    if _sync_needed(e, now) and (wait or e is None or e[1]):
+        e = _refresh(key)
+    elif now >= e[2]:
+        _later(key)
+    return e[1]
+
+
+def _later(key):
+    with _lock:
+        if key in _running:
+            return
+        _running.add(key)
+
+    def job():
+        try:
+            _refresh(key)
+        finally:
+            with _lock:
+                _running.discard(key)
+    _pool_bg.submit(job)
+
+
+def _days(now=None):
+    now = now or datetime.now(timezone.utc)
+    return [(now + timedelta(days=off)).astimezone(TZ).date().isoformat() for off in (1, 0, -1)]
+
+
+def _prefetch(prefixes):
+    """Fehlende Tage gleichzeitig statt nacheinander holen und merken, dass diese Dienste gerade gebraucht werden."""
+    now = time.time()
+    keys = [(p, d) for p in prefixes for d in _days()]
+    with _lock:
+        for p in prefixes:
+            _used[p] = now
+        need = [k for k in keys if k not in _bulletins or (_bulletins[k][1] and _sync_needed(_bulletins[k], now))]
+    if len(need) > 1:
+        list(_pool.map(_refresh, need))
+
+
+def _warm():
+    """Dienste, die in den letzten zwei Stunden gefragt waren, im Hintergrund frisch halten; alte Tage aufräumen."""
+    while True:
+        time.sleep(15)
+        try:
+            now, days = time.time(), _days()
+            with _lock:
+                keys = [(p, d) for p, t in _used.items() if now - t < WARM_S for d in days]
+                due = [k for k in keys if k not in _bulletins or now >= _bulletins[k][2]]
+                for k in [k for k in _bulletins if k[1] < days[2]]:
+                    del _bulletins[k]
+                    _gates.pop(k, None)
+            for k in due:
+                _later(k)
+        except Exception as e:
+            print(f"auffrischen: {type(e).__name__}", file=sys.stderr)
 
 
 def _ts(s):
@@ -202,21 +305,21 @@ def pick_bulletin(prefix, rid, now=None):
     beschreibt den laufenden Tag. Bei gleichem Ende gewinnt der zuletzt veröffentlichte (außerplanmäßige Ausgabe).
     """
     now = now or datetime.now(timezone.utc)
-    best = None
-    valid = []
-    for off in (1, 0, -1):
-        day = (now + timedelta(days=off)).astimezone(TZ).date().isoformat()
-        for b in bulletins(prefix, day) or []:
-            if not any(r.get("regionID") == rid for r in b.get("regions", [])):
-                continue
-            vt = b.get("validTime", {})
-            start, end = _ts(vt["startTime"]), _ts(vt["endTime"])
-            if start <= now < end:
-                valid.append((end, -_ts(b.get("publicationTime") or vt["startTime"]).timestamp(), len(valid), b))
-            elif end <= now and (best is None or end > _ts(best["validTime"]["endTime"])):
-                best = b
-    if valid:
-        return min(valid)[3], True
+    for wait in (False, True):  # erst mit dem, was da ist; nur ohne gültigen Bericht auf fehlende Tage warten
+        best = None
+        valid = []
+        for day in _days(now):
+            for b in bulletins(prefix, day, wait) or []:
+                if not any(r.get("regionID") == rid for r in b.get("regions", [])):
+                    continue
+                vt = b.get("validTime", {})
+                start, end = _ts(vt["startTime"]), _ts(vt["endTime"])
+                if start <= now < end:
+                    valid.append((end, -_ts(b.get("publicationTime") or vt["startTime"]).timestamp(), len(valid), b))
+                elif end <= now and (best is None or end > _ts(best["validTime"]["endTime"])):
+                    best = b
+        if valid:
+            return min(valid)[3], True
     return best, False
 
 
@@ -331,7 +434,7 @@ def _gesperrt(prefix, rid):
 
 
 def bulletin_for(lat, lon, pub=False):
-    hit = find_region(lat, lon)
+    hit = pick_region(find_regions(lat, lon), pub)
     if hit is None:
         return {"v": 1, "err": "region"}
     return bulletin_region(hit[0], hit[1], pub)
@@ -340,6 +443,7 @@ def bulletin_for(lat, lon, pub=False):
 def bulletin_region(prefix, rid, pub=False):
     if prefix in LOCKED or _gesperrt(prefix, rid) or (pub and prefix not in PUBLIC_OK):
         return {"v": 1, "err": "lizenz", "reg": rid}
+    _prefetch([prefix])
     b, current = pick_bulletin(prefix, rid)
     if b is None or not current:  # abgelaufene Berichte nie ausliefern, die Uhr zeigt dann "Noch kein Bericht"
         return {"v": 1, "err": "bericht", "reg": rid}
@@ -362,18 +466,14 @@ def area_for(lat, lon, pub=False):
     box = (lon - (h + 1) * dlon, lat - (h + 1) * dlat, lon + (h + 1) * dlon, lat + (h + 1) * dlat)
     near = [(p, rid, b, polys) for p in PREFIXES for rid, b, polys in regions(p)
             if b[0] <= box[2] and b[2] >= box[0] and b[1] <= box[3] and b[3] >= box[1]]
-    ids, out, last = {}, [], None
+    ids, out, memo = {}, [], {}
     for j in range(AREA_N):
         y = lat + (j - h) * dlat
         for i in range(AREA_N):
             x = lon + (i - h) * dlon
-            hit = None
-            for c in ([last] if last else []) + near:  # Nachbarfelder liegen meist in derselben Region
-                if c[2][0] <= x <= c[2][2] and c[2][1] <= y <= c[2][3] and any(_in_polygon(x, y, q) for q in c[3]):
-                    hit = c
-                    break
-            last = hit
+            hit = pick_region(_hits(y, x, near), pub, memo)
             out.append("0" if hit is None else chr(48 + ids.setdefault((hit[0], hit[1]), len(ids) + 1)))
+    _prefetch({p for p, _ in ids} - LOCKED)
     lst = [bulletin_region(p, rid, pub) for p, rid in ids]
     return {"v": 1, "a": 1, "lat": round(lat, 4), "lon": round(lon, 4), "st": AREA_STEP_M, "n": AREA_N, "g": "".join(out), "l": lst}
 
@@ -425,6 +525,7 @@ def main():
         return
     for p in PREFIXES:  # Regionen vorab laden, damit die erste Uhr-Anfrage nicht wartet
         regions(p)
+    threading.Thread(target=_warm, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 
 

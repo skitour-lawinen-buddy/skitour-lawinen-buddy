@@ -41,6 +41,8 @@ class SkimateField extends WatchUi.DataField {
     const TERRAIN_REFETCH_M = 90.0; // Raster reicht 300 m in jede Richtung, die Karte zeigt 200 m
     const MAP_MAX_M = 105.0; // weiter weg von der Rastermitte hätte die Karte am Rand Lücken, die wie flach aussehen: keine Karte
     const TERRAIN_RETRY_S = 60;
+    const ALT_NEAR_M = 120.0; // so nah an der Rastermitte gilt deren Geländehöhe als Vergleich
+    const ALT_OFF_M = 150;    // mehr Abweichung: Höhenmesser falsch eingestellt (am 45°-Hang sind auf 120 m schon 120 m normal)
     const TERRAIN_MIN_GAP_S = 15;
 
     var mBulletin as Dictionary?;
@@ -52,9 +54,13 @@ class SkimateField extends WatchUi.DataField {
     var mLastTry as Number = -100000;
     var mFetchedAt as Number = -100000;
     var mGrid as Array? = null;
+    var mDemZ as Number? = null; // Höhe laut Geländemodell in der Rastermitte
+    var mAltErr as Number = 0;   // zuletzt gemessen: Höhenmesser minus Gelände; gilt weiter, wenn unterwegs der Empfang fehlt
     var mTerrFetching as Boolean = false;
     var mTerrLastTry as Number = -100000;
     var mTerrFailed as Boolean = false;
+    var mAreaFails as Number = 0; // Fehlversuche nacheinander
+    var mTerrFails as Number = 0;
     var mGridHere as Boolean = false; // Position liegt im feinen Raster (nur dann Karte)
     var mTileFetching as Boolean = false;
     var mTileAt as Array? = null; // angefragte Kachel (Mitte)
@@ -92,6 +98,7 @@ class SkimateField extends WatchUi.DataField {
     var mAlertsOff as Boolean = false;
     var mFieldAlert as FieldAlert? = null; // letzte Warnung, im Feld gezeigt, solange kein Vollbild-Hinweis nachgewiesen ist
     var mFieldAlertTick as Number = -100000;
+    var mQueue as Array<FieldAlert> = [] as Array<FieldAlert>; // wartende Hinweise
     var mLastSlopeAlert as Number = -100000;
     var mLastScreen as String = "";
     var mClimb as Climb = new Climb();
@@ -174,17 +181,28 @@ class SkimateField extends WatchUi.DataField {
         if (code == 200 && Area.valid(data)) {
             mArea = data as Dictionary;
             mFetchedAt = mTick;
+            mAreaFails = 0;
             try {
                 Application.Storage.setValue("area", data as Dictionary);
                 Application.Storage.deleteValue("bulletin"); // Format bis 0.8.1
             } catch (e) {
                 System.println("AREA nicht gespeichert " + e.getErrorMessage());
             }
-        } else if (mArea == null) {
+        } else {
+            mAreaFails = code == 429 && mAreaFails < 3 ? 3 : mAreaFails + 1; // 429 = zu viele Anfragen: gleich 60 s warten
+        }
+        if (mArea == null) {
             // -104 = keine Bluetooth-Verbindung zum Handy; andere negative Codes: kein Netz oder Zeitüberschreitung.
             mStatus = code == -104 ? "Kein Handy" : (code < 0 ? "Kein Netz" : "Server-Fehler");
         }
         WatchUi.requestUpdate();
+    }
+
+    // Nach Fehlern erst schnell, dann seltener nachfragen: 15, 30, 60 s, dann max. Beim Losgehen fehlt das Handy oft nur kurz.
+    function retryS(fails as Number, max as Number) as Number {
+        if (fails < 1 || fails > 3) { return max; }
+        var w = 15 << (fails - 1);
+        return w < max ? w : max;
     }
 
     function fetchTerrain(ll as Array) as Void {
@@ -209,8 +227,11 @@ class SkimateField extends WatchUi.DataField {
             g = Terrain.fromServer(data);
         }
         mTerrFailed = g == null;
+        mTerrFails = g == null ? (code == 429 && mTerrFails < 3 ? 3 : mTerrFails + 1) : 0;
         if (g != null) {
             mGrid = g;
+            var z = (data as Dictionary)["z"];
+            mDemZ = z instanceof Number ? z : null;
         }
         WatchUi.requestUpdate();
     }
@@ -279,21 +300,26 @@ class SkimateField extends WatchUi.DataField {
             System.println("AREA verloren");
             mFetching = false;
             mFetchDone = true;
+            mAreaFails += 1;
             if (mArea == null) { mStatus = "Kein Netz"; }
         }
         if (mTerrFetching && mTick - mTerrLastTry >= REQUEST_LOST_S) {
             System.println("TERRAIN verloren");
             mTerrFetching = false;
             mTerrFailed = true;
+            mTerrFails += 1;
         }
         if (mTileFetching && mTick - mTileLastTry >= REQUEST_LOST_S) {
             mTileFetching = false;
             mTileWaitS = TILE_RETRY_S;
         }
         checkAlerts(info);
+        nextAlert();
         var haveFix = false;
+        var haveAlt = false;
         if (info has :altitude && info.altitude != null) {
             mAlt = (info.altitude as Float).toNumber();
+            haveAlt = true;
             if (!mDemo) {
                 var dest = (info has :elevationAtDestination && info.elevationAtDestination != null)
                     ? (info.elevationAtDestination as Float).toNumber() : null;
@@ -314,7 +340,7 @@ class SkimateField extends WatchUi.DataField {
         if (!mDemo && DEBUG_CASE == 0) {
             if (ll != null) {
                 applyArea(ll[0] as Double, ll[1] as Double);
-                if (!mFetching && mTick - mLastTry >= FETCH_RETRY_S && (mArea == null || mTick - mFetchedAt >= mRefreshS
+                if (!mFetching && mTick - mLastTry >= retryS(mAreaFails, FETCH_RETRY_S) && (mArea == null || mTick - mFetchedAt >= mRefreshS
                         || Area.distance(mArea as Dictionary, ll[0] as Double, ll[1] as Double) > AREA_REFETCH_M)) {
                     fetchArea(ll);
                 }
@@ -323,7 +349,7 @@ class SkimateField extends WatchUi.DataField {
             }
         }
         if (!mDemo && DEBUG_CASE == 0 && ll != null && !mFetching && !mTerrFetching
-                && mTick - mTerrLastTry >= (mTerrFailed ? TERRAIN_RETRY_S : TERRAIN_MIN_GAP_S)
+                && mTick - mTerrLastTry >= (mTerrFailed ? retryS(mTerrFails, TERRAIN_RETRY_S) : TERRAIN_MIN_GAP_S)
                 && (mGrid == null || Terrain.distance(mGrid, ll[0], ll[1]) > TERRAIN_REFETCH_M)) {
             fetchTerrain(ll);
         }
@@ -359,9 +385,12 @@ class SkimateField extends WatchUi.DataField {
             mHeading = DEBUG_POS ? 2.4 : hd; // Sim: fest Südost
             // Stehen = Entscheidungspunkt: dann die Karte. Gehen: die große Zahl.
             if (sp == null || sp < 0.5) { mStill += 1; mMove = 0; } else { mMove += 1; mStill = 0; }
-            if (mStill >= MAP_STILL_S) { mMapMode = true; }
+            // Nur beim ersten Laden wartet die Karte, sonst sieht im Stehen niemand „Gelände geladen“.
+            var first = mTileDoneTick < 0 || mTick - mTileDoneTick < TILE_DONE_S;
+            if (first && loadingNow()) { mMapMode = false; } else if (mStill >= MAP_STILL_S) { mMapMode = true; }
             if (mMove >= MAP_MOVE_S) { mMapMode = false; }
         }
+        if (!mDemo && ll != null) { checkAltitude(ll, haveAlt); }
         if (terr != null) {
             mSlopeHere = terr[0];
             mSlopeAhead = terr[1];
@@ -388,6 +417,10 @@ class SkimateField extends WatchUi.DataField {
         }
         var b = mBulletin as Dictionary;
         mLevel = Bulletin.levelAt(b, mAlt, mTreeline);
+        if (altOff()) { // Höhenmesser unglaubwürdig: im Zweifel die höhere der beiden Stufen
+            var l2 = Bulletin.levelAt(b, mAlt - mAltErr, mTreeline);
+            if (l2 > mLevel) { mLevel = l2; }
+        }
         mLimit = Bulletin.slopeLimit(mLevel);
 
         // Idee 1: Bericht einmal als Vollbild: Demo nach 3 s bzw. beim GPS-Fix, echt nach der ersten Server-Antwort.
@@ -403,11 +436,28 @@ class SkimateField extends WatchUi.DataField {
 
         // Nassschnee: nur wenn der Bericht ihn für diese Exposition und Höhe nennt, ab Mittag, im oder unter Steilgelände.
         if (System.getClockTime().hour >= WET_HOUR && mTick - mLastWetAlert >= WET_ALERT_PAUSE_S
-                && Bulletin.wetHere(b, mAspect, mAlt, mTreeline)
+                && (Bulletin.wetHere(b, mAspect, mAlt, mTreeline) || (altOff() && Bulletin.wetHere(b, mAspect, mAlt - mAltErr, mTreeline)))
                 && ((mSlopeHere != null && mSlopeHere >= 30) || mAbove >= 30)) {
             mLastWetAlert = mTick;
             pushAlert(new WetAlert(mAspect, mLevel));
         }
+    }
+
+    // Höhenmesser gegen das Geländemodell. Ein falsch eingestellter Höhenmesser würde sonst die Stufe der falschen Höhe zeigen.
+    function checkAltitude(ll as Array, haveAlt as Boolean) as Void {
+        if (mDemZ == null || mGrid == null || Terrain.distance(mGrid as Array, ll[0] as Double, ll[1] as Double) > ALT_NEAR_M) {
+            return;
+        }
+        if (haveAlt) {
+            mAltErr = mAlt - (mDemZ as Number);
+        } else {
+            mAlt = mDemZ as Number; // Uhr nennt keine Höhe: die des Geländes
+            mAltErr = 0;
+        }
+    }
+
+    function altOff() as Boolean {
+        return mAltErr.abs() > ALT_OFF_M;
     }
 
     // Hang-Hinweise: voraus und oberhalb. Stufe 5 (mLimit -1, Verzicht) warnt ab 30° wie ohne Bericht.
@@ -453,10 +503,38 @@ class SkimateField extends WatchUi.DataField {
         }
     }
 
+    // Hinweise nacheinander: Jeder steht FIELD_ALERT_S, der nächste wartet. Nur „Steiler Hang voraus“ kommt sofort (in der Abfahrt
+    // zählt jede Sekunde); der unterbrochene Hinweis kommt danach noch einmal.
     function pushAlert(view as FieldAlert) as Void {
         if (mDebugScreen >= 3) {
             return; // Test-Ansicht: Hauptansicht ohne Hinweise fotografieren (3 hell/Theme, 4 dunkel)
         }
+        var busy = mFieldAlert != null && mTick - mFieldAlertTick < FIELD_ALERT_S;
+        var urgent = view instanceof SlopeAlert && !(view as SlopeAlert).isAbove();
+        if (noticeOn()) { // der Start-Hinweis steht noch im Feld und würde ihn verdecken
+            if (mQueue.size() < 3) { mQueue = urgent ? ([view] as Array<FieldAlert>).addAll(mQueue) as Array<FieldAlert> : mQueue.add(view); }
+            return;
+        }
+        if (busy && !urgent) {
+            if (mQueue.size() < 3) { mQueue.add(view); }
+            return;
+        }
+        if (busy) { mQueue = ([mFieldAlert as FieldAlert] as Array<FieldAlert>).addAll(mQueue) as Array<FieldAlert>; }
+        present(view);
+    }
+
+    function noticeOn() as Boolean {
+        return mNoticeFieldTick >= 0 && mTick - mNoticeFieldTick < NOTICE_FIELD_S;
+    }
+
+    function nextAlert() as Void {
+        if (mQueue.size() == 0 || noticeOn() || (mFieldAlert != null && mTick - mFieldAlertTick < FIELD_ALERT_S)) { return; }
+        var v = mQueue[0];
+        mQueue = mQueue.slice(1, null) as Array<FieldAlert>;
+        present(v);
+    }
+
+    function present(view as FieldAlert) as Void {
         mFieldAlert = view;
         mFieldAlertTick = mTick;
         if (Attention has :vibrate) {
@@ -583,8 +661,13 @@ class SkimateField extends WatchUi.DataField {
 
     // Beim ersten Laden zeigt der Kopf im Wechsel mit der Region, wie viel Gelände schon auf der Uhr ist.
     function showLoading() as Boolean {
-        if (mBulletin == null || mTick % 8 >= 4) { return false; }
+        return mTick % 8 < 4 && loadingNow();
+    }
+
+    function loadingNow() as Boolean {
+        if (mBulletin == null) { return false; }
         if (mTileDoneTick >= 0) { return mTileMask != 0 && mTick - mTileDoneTick < TILE_DONE_S; }
+        if (mTileOkTick < 0) { return mTileFetching; } // die erste ist gerade unterwegs
         return mTick - mTileOkTick < TILE_SHOW_S;
     }
 
@@ -600,8 +683,12 @@ class SkimateField extends WatchUi.DataField {
         } else {
             Horizon.row(dc, "status", 0.165, [mStatus, statusShort()], fg);
         }
-        var off = mAlertsOff && mTick % 6 < 3; // im Wechsel mit dem Etikett
-        Horizon.line1(dc, "etikett", 0.236, [off ? "HINWEISE AUS" : "HANG VORAUS"], off ? fg : Horizon.grey(4, fg), Horizon.font(Horizon.F_LABEL));
+        // Im Wechsel mit dem Etikett, je 3 s: Hinweise aus, Höhenmesser falsch.
+        var label = "HANG VORAUS";
+        if (mAlertsOff && mTick % 6 < 3) { label = "HINWEISE AUS"; }
+        if (altOff() && mBulletin != null && (mAlertsOff ? mTick % 12 >= 9 : mTick % 6 < 3)) { label = "HÖHE PRÜFEN"; }
+        var off = !label.equals("HANG VORAUS");
+        Horizon.line1(dc, "etikett", 0.236, [label], off ? fg : Horizon.grey(4, fg), Horizon.font(Horizon.F_LABEL));
     }
 
     // Unten: Stufe hier, Faustregel, Hauptproblem, Quelle.
@@ -731,6 +818,8 @@ class SlopeAlert extends FieldAlert {
         mLevel = level;
         mTitle = title;
     }
+
+    function isAbove() as Boolean { return mTitle.equals("Steiler Hang oberhalb"); }
 
     function onUpdate(dc as Graphics.Dc) as Void {
         System.println("SCREEN view=slope-alert");
