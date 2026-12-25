@@ -2,6 +2,8 @@
 
 ## English
 
+This page covers the data field Skitour Lawinen Buddy (Ski Tour Avalanche Buddy) and the app Skitour 2.0 (closed beta). What is special about Skitour 2.0 is in its own section below.
+
 **Provider:** The provider of this app is named in the [legal notice of Pumpfoilytics](https://pumpfoilytics.com/impressum) (in German).
 
 **What is sent:** When you use Skitour Lawinen Buddy, the watch sends your position through your phone to our server. For
@@ -28,7 +30,16 @@ stores is up to its provider.
 **Contact:** Through the contact in the Connect IQ Store or, privately, through the
 [Security tab](https://github.com/skitour-lawinen-buddy/skitour-lawinen-buddy/security/advisories/new) of this project.
 
+### Skitour 2.0 (closed beta)
+
+For the bulletin and slope angles, the same applies as above. If GPS has no position yet, the app uses the last known position of the
+watch. The watch records your tour. The recording stays on the watch and, like any activity, goes to your Garmin account, not to us.
+Measuring mode (only on the fēnix 9 Pro 51 mm) also adds motion data to this recording. If you upload a planned route, it stays on our server
+until your watch has fetched it, for one hour at most. The password is checked on the watch only.
+
 ## Deutsch
+
+Diese Seite gilt für das Datenfeld Skitour Lawinen Buddy und für die App Skitour 2.0 (geschlossene Beta). Was bei Skitour 2.0 anders ist, steht unten in einem eigenen Abschnitt.
 
 **Anbieter:** Der Anbieter dieser App steht im [Impressum von Pumpfoilytics](https://pumpfoilytics.com/impressum).
 
@@ -55,3 +66,10 @@ speichert, bestimmt dessen Anbieter.
 
 **Kontakt:** Über den Kontakt im Connect-IQ-Store oder vertraulich über den
 [Reiter Security](https://github.com/skitour-lawinen-buddy/skitour-lawinen-buddy/security/advisories/new) dieses Projekts.
+
+### Skitour 2.0 (geschlossene Beta)
+
+Für Bericht und Hangneigung gilt dasselbe wie oben. Hat GPS noch keine Position, nimmt die App die letzte bekannte Position der Uhr.
+Deine Tour zeichnet die Uhr auf. Die Aufzeichnung bleibt auf der Uhr und geht, wie jede Aktivität, an dein Garmin-Konto, nicht an uns.
+Der Messmodus (nur auf der fēnix 9 Pro 51 mm) schreibt zusätzlich die Bewegungsdaten in diese Aufzeichnung. Lädst du eine geplante Route
+hoch, liegt sie auf unserem Server, bis deine Uhr sie abholt, höchstens eine Stunde. Das Passwort wird nur auf der Uhr geprüft.
