@@ -45,10 +45,11 @@ Watches: fēnix 7/8/9 and E, epix, Forerunner 265/570/955/965/970, Enduro 3, MAR
 **Where there is a bulletin:** Tyrol, South Tyrol, Trentino, Salzburg, Carinthia, Styria, Lower Austria, Upper Austria
 (Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Vorarlberg
 ([Lawinenwarndienst Vorarlberg](https://at-08.lawinen-warnung.eu)), Bavaria
-([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aosta Valley, Piedmont, Lombardy, Veneto, Marche and
-Switzerland. Bulletins are only available for these warning services.
-France and Slovenia are coming soon, we are still checking them against the official bulletins. There the watch shows "Kein Bericht" (no bulletin). You still see the slope angle, and the
-app also alerts you to slopes of 30° or more there. There are no wet snow alerts.
+([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aosta Valley, Piedmont, Lombardy, Veneto, Marche,
+Switzerland and France (source: [Météo-France](https://meteofrance.com), Licence Ouverte 2.0, time of issue shown on the watch). Bulletins are only available for these warning services.
+For France the watch shows only the danger level, not the avalanche problem, and there are no wet snow alerts.
+Slovenia comes later, we are still checking it against the official bulletin. There the watch shows "Kein Bericht" (no bulletin). You still see the slope angle, and the
+app also alerts you to slopes of 30° or more there.
 
 "Faustregel: Vorsicht ab X°" (rule of thumb: caution from X°) and the slope alerts are rules of thumb of the app, not part of the official bulletin.
 
@@ -125,10 +126,11 @@ gern auch mit dem eigenen KI-Assistenten.
 **Wo es einen Bericht gibt:** Tirol, Südtirol, Trentino, Salzburg, Kärnten, Steiermark, Niederösterreich, Oberösterreich
 (Lawinenwarndienst Oberösterreich, Amt der Oö. Landesregierung), Vorarlberg
 ([Lawinenwarndienst Vorarlberg](https://at-08.lawinen-warnung.eu)), Bayern
-([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aostatal, Piemont, Lombardei, Venetien, Marken
-und die Schweiz. Einen Bericht gibt es nur für diese Warndienste.
-Frankreich und Slowenien kommen bald, wir prüfen sie noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, und
-vor Hängen ab 30° warnt die App auch dort. Hinweise auf Nassschnee gibt es dort nicht.
+([Lawinenwarndienst Bayern](https://lawinenwarndienst.bayern.de/)), Aostatal, Piemont, Lombardei, Venetien, Marken,
+die Schweiz und Frankreich (Quelle: [Météo-France](https://meteofrance.com), Licence Ouverte 2.0, Stand steht auf der Uhr). Einen Bericht gibt es nur für diese Warndienste.
+In Frankreich nennt die Uhr nur die Stufe, nicht das Lawinenproblem, und es gibt keine Hinweise auf Nassschnee.
+Slowenien kommt später, wir prüfen es noch gegen den amtlichen Bericht. Dort steht auf der Uhr „Kein Bericht“. Die Hangneigung siehst du weiterhin, und
+vor Hängen ab 30° warnt die App auch dort.
 
 „Faustregel: Vorsicht ab X°“ und die Hang-Hinweise sind Faustregeln der App und nicht Teil des amtlichen Berichts.
 
