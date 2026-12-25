@@ -46,7 +46,8 @@ REGION_TTL_S = 7 * 24 * 3600
 BULLETIN_TTL_S = 5 * 60  # kurz: um 17 Uhr wechseln die Berichte, Zwischenausgaben sollen schnell da sein
 STALE_S = 15 * 60     # so alt darf ein Bericht sein, den die Uhr sofort bekommt, während im Hintergrund neu geholt wird
 WARM_S = 2 * 3600     # so lange nach der letzten Anfrage hält der Server einen Dienst von selbst frisch
-MISS_TTL_S = 60  # gegen 17 Uhr fehlt der neue Bericht einige Minuten: schnell wieder nachsehen
+MISS_TTL_S = 60  # fehlt ein Bericht: bald wieder nachsehen
+NEXT_H = 3         # so früh vor dem Ende eines Berichts kann der nächste schon gelten (Frankreich: zwei Stunden)
 TZ = ZoneInfo("Europe/Vienna")
 
 LEVELS = {"low": 1, "moderate": 2, "considerable": 3, "high": 4, "very_high": 5}
@@ -67,10 +68,9 @@ LICENSES = {
 # NÖ, Steiermark, Bayern belegt am 22.12.2026: open_data_noe.html, lawine-steiermark.at/kontakt/nutzungsbedingungen,
 # lawinenwarndienst.bayern.de/presse/#caaml (Bayern hat auf Anfrage per Mail darauf verwiesen).
 # Oberösterreich belegt am 23.12.2026: oberoesterreich.avalanche-warnings.eu/open_data.html (per Mail darauf verwiesen).
-# Lizenz belegt, aber nicht freigeschaltet. Frankreich: erst wieder, wenn die Anzeige drei Tage lang fehlerfrei gegen die
-# amtliche Seite geprüft ist (22.12.2026: nachmittags überlappen sich heutiger und morgiger Bericht).
-# Slowenien: amtliche Seite zeigte am 22.12. keinen aktuellen Bericht, Vergleich daher nicht möglich.
-PENDING = {"FR", "SI"}
+# Lizenz belegt, aber nicht freigeschaltet. Slowenien: am 22.12.2026 kein aktueller Bericht auf der amtlichen Seite, Vergleich nicht möglich.
+# Frankreich ist seit 25.12.2026 frei: an zwei Tagen alle 35 Massive von Hand gegen die amtlichen Dateien verglichen.
+PENDING = {"SI"}
 # Weiterverwendung mit Quellenangabe erlaubt, ohne CC-Lizenz: Frankreich (Etalab 2.0, Quelle Météo-France), Slowenien (Quelle ARSO).
 # Öffentliche App (?pub=1) bekommt nur diese Dienste. Vorarlberg: mit Erlaubnis des Warndienstes (24.12.2026), ohne CC-Lizenz.
 PUBLIC_OK = (set(LICENSES) | {"FR", "SI", "AT-08"}) - PENDING
@@ -96,7 +96,7 @@ SOURCE_NAMES = {"CH": "SLF slf.ch", "FR": "Météo-France", "SI": "ARSO", "AT-04
                 "DE-BY": "LWD Bayern", "IT-32-BZ": "AINEVA Provinz Bozen", "IT-32-TN": "AINEVA Trentino"}
 # Vorarlberg (mit Erlaubnis des Warndienstes, 24.12.2026, keine CC-Lizenz): Veröffentlichungszeit und Gültigkeitsende müssen sichtbar sein. Die Zeit
 # steht in der Kopfzeile anstelle des Tages, das Ende zeigt die Uhr im Bericht („Gilt bis …“).
-SHOW_PUBLISHED = {"AT-08"}
+SHOW_PUBLISHED = {"AT-08", "FR"}
 SHORT_NAMES = {"Bregenzerwaldgebirge": "Bregenzerwald", "Allgäuer Alpen West": "Allgäu West", "Lechquellengebirge": "Lechquellen",
                "Voralpenbereich": "Voralpen"}
 
@@ -217,11 +217,13 @@ def _fetch_bulletins(prefix, day):
 
 def _wait_s(day, data):
     """So lange gilt ein Abruf als frisch. Der Bericht für morgen erscheint nachmittags: bis dahin seltener nachsehen."""
+    now = datetime.now(TZ)
+    if not data and now.hour == 17 and now.minute < 20:
+        return 15           # Ausgabewechsel: jede Minute ohne Bericht zählt
     if day == "amtlich":
         return MISS_TTL_S   # wird nur in der Lücke gebraucht: jede Minute nachsehen
     if data:
         return BULLETIN_TTL_S
-    now = datetime.now(TZ)
     return BULLETIN_TTL_S if day > now.date().isoformat() and now.hour < 13 else MISS_TTL_S
 
 
@@ -321,10 +323,11 @@ def _ts(s):
 def pick_bulletin(prefix, rid, now=None):
     """Bericht für die Region, der jetzt gilt; sonst der neueste der letzten zwei Tage.
 
-    Gelten zwei zugleich (Frankreich gibt nachmittags schon den für morgen heraus), zählt der, der zuerst endet: Er
-    beschreibt den laufenden Tag. Bei gleichem Ende gewinnt der zuletzt veröffentlichte (außerplanmäßige Ausgabe).
+    Gelten zwei zugleich (Frankreich gibt nachmittags schon den für morgen heraus), zählt der, der zuerst endet, mit den höheren
+    Stufen aus beiden (both). Bei gleichem Ende gewinnt der zuletzt veröffentlichte (außerplanmäßige Ausgabe).
     """
     now = now or datetime.now(timezone.utc)
+    old = _next_old(prefix, now)   # vor dem ersten Blick: der stößt schon das Auffrischen an
     # Erst mit dem, was da ist; ohne gültigen Bericht auf fehlende Tage warten; dann beim Warndienst selbst nachsehen.
     for step in (0, 1, 2) if prefix in OFFICIAL_URL else (0, 1):
         best = None if step < 2 else best
@@ -339,9 +342,30 @@ def pick_bulletin(prefix, rid, now=None):
                     valid.append((end, -_ts(b.get("publicationTime") or vt["startTime"]).timestamp(), len(valid), b))
                 elif end <= now and (best is None or end > _ts(best["validTime"]["endTime"])):
                     best = b
-        if valid:
-            return min(valid)[3], True
+        if valid and not (step == 0 and old and max(v[0] for v in valid) - now < timedelta(hours=NEXT_H)):
+            return both(sorted(valid)), True
     return best, False
+
+
+def _next_old(prefix, now):
+    """Stand für morgen leer und veraltet: Niemand hat gefragt, also hielt ihn auch niemand frisch. Endet der laufende Bericht bald, muss die
+    Anfrage dann einmal warten: Der neue gilt womöglich schon und nennt eine höhere Stufe."""
+    with _lock:
+        e = _bulletins.get((prefix, _days(now)[0]))
+    t = time.time()
+    return e is not None and not e[1] and t >= e[2] and t - e[0] > 3 * MISS_TTL_S
+
+
+def both(valid):
+    """Zwei gültige Berichte mit verschiedenem Ende: der laufende, dazu die Stufen und Probleme des neuen. Sonst wäre die
+    Stufe an Tagen mit steigender Gefahr zwei Stunden lang zu niedrig (Frankreich 2026: 948 von 5105 Fällen)."""
+    b, ends = valid[0][3], {valid[0][0]}
+    for end, _, _, x in valid[1:]:
+        if end in ends:
+            continue  # ältere Ausgabe desselben Zeitraums
+        ends.add(end)
+        b = dict(b, **{k: (b.get(k) or []) + (x.get(k) or []) for k in ("dangerRatings", "avalancheProblems")})  # compact vereint gleiche Probleme
+    return b
 
 
 # ---------- Verdichten (Format v1) ----------

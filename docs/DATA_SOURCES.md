@@ -18,7 +18,7 @@ The public app (`?pub=1`) only shows bulletins whose publisher allows public dis
 | Salzburg | AT-05 | CC BY 4.0 | ✅ |
 | AINEVA (Italian regions) | IT-21, IT-23, IT-25, IT-34, IT-57 | CC BY 4.0 | ✅ |
 | SLF (Switzerland) | CH | CC BY 4.0, visible link to slf.ch | ✅ |
-| Météo-France | FR | Etalab Open Licence 2.0, source named | ⏳ licence fine, still being checked against the official bulletin |
+| Météo-France | FR | [Etalab Open Licence 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), source named with time of issue | ✅ since 25 December 2026, all 35 massifs compared by hand with the official files on two days |
 | ARSO (Slovenia) | SI | Reuse with source named (see note) | ⏳ licence fine, still being checked against the official bulletin |
 | Bavaria | DE-BY | CC BY 4.0, [terms of use](https://lawinenwarndienst.bayern.de/presse/#caaml), source "Lawinenwarndienst Bayern" with link | ✅ |
 | Styria | AT-06 | CC BY 4.0 ([terms](https://lawine-steiermark.at/kontakt/nutzungsbedingungen)) | ✅ |
@@ -31,7 +31,7 @@ is named (Source: ARSO). This is a general statement for the whole site; avalanc
 and there is no named licence.
 
 **Note on France:** the bulletins come without structured avalanche problems, so the watch shows "siehe Bericht" (see
-bulletin) instead.
+bulletin) instead. Between 4 pm and 6 pm local time two bulletins are valid at once. The server then uses the higher level of the two everywhere.
 
 Can you help get a licence for a missing region? See issues labelled `licence`.
 
