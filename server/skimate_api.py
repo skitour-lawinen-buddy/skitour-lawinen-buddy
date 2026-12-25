@@ -376,24 +376,31 @@ def _published(b):
 def compact(b, rid, current, prefix=""):
     # Stufen: Vor- und Nachmittag zusammengefasst zum jeweils höheren Wert (vorsichtig).
     lo = hi = 0
-    bd = None
+    bounds = set()
     for r in b.get("dangerRatings", []):
         lv = LEVELS.get(r.get("mainValue"), 0)
         el = r.get("elevation") or {}
         if el.get("upperBound") is not None and el.get("lowerBound") is None:
             lo = max(lo, lv)
-            bd = bd or _bound(el["upperBound"])
+            bounds.add(_bound(el["upperBound"]))
         elif el.get("lowerBound") is not None and el.get("upperBound") is None:
             hi = max(hi, lv)
-            bd = bd or _bound(el["lowerBound"])
+            bounds.add(_bound(el["lowerBound"]))
         else:
             lo, hi = max(lo, lv), max(hi, lv)
-    if lo == 0:
-        lo = hi
-    if hi == 0:
-        hi = lo
-    if lo == hi:
-        bd = None
+    lo, hi = lo or hi, hi or lo
+    # Vormittags und nachmittags können verschiedene Höhengrenzen gelten. Es zählt die, bei der die höhere Stufe den größeren Bereich
+    # bekommt. Waldgrenze und Meter sind nicht vergleichbar: dann gilt die höhere Stufe überall.
+    bd = None
+    if lo != hi and bounds:
+        if len(bounds) > 1 and "WG" in bounds:
+            lo = hi = max(lo, hi)
+        elif len(bounds) == 1:
+            bd = bounds.pop()
+        else:
+            bd = str((min if hi > lo else max)(int(x) for x in bounds))
+    elif lo != hi:
+        lo = hi = max(lo, hi)
 
     probs = []
     for p in b.get("avalancheProblems", []):
@@ -477,7 +484,10 @@ def bulletin_region(prefix, rid, pub=False):
     b, current = pick_bulletin(prefix, rid)
     if b is None or not current:  # abgelaufene Berichte nie ausliefern, die Uhr zeigt dann "Noch kein Bericht"
         return {"v": 1, "err": "bericht", "reg": rid}
-    return compact(b, rid, current, prefix)
+    d = compact(b, rid, current, prefix)
+    if max(d["lo"], d["hi"]) == 0:  # Bericht ohne Gefahrenstufe (Schweiz, 17.-19.12.2026): wie „kein Bericht“, die Uhr warnt dann ab 30°
+        return {"v": 1, "err": "bericht", "reg": rid}
+    return d
 
 
 AREA_N = 41         # Felder je Seite
