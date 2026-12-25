@@ -1,11 +1,17 @@
 import Toybox.Lang;
+import Toybox.System;
 
-// Serveradressen. Beide zeigen auf denselben Dienst; antwortet eine nicht (Name nicht auflösbar, Zertifikat), nimmt der nächste
+// Serveradressen, beide eigene. Sie zeigen auf denselben Dienst; antwortet eine nicht (Name nicht auflösbar, Zertifikat), nimmt der nächste
 // Versuch die andere. So hängt der Lawinenbericht nie an einem einzigen Eintrag.
 module Net {
-    const HOSTS = ["https://ski-api.pumpfoilytics.com", "https://ski-api-178-104-192-41.sslip.io"];
+    const HOSTS = ["https://ski-api.pumpfoilytics.com", "https://ski-api2.pumpfoilytics.com"];
     var gHost as Number = 0;
     var gUsed as Array<Number> = [0, 0, 0, 0] as Array<Number>; // Adresse der laufenden Anfrage je Art: 0 Bericht, 1 Gelände, 2 Kachel, 3 Route
+
+    // Alle Berichte laufen in derselben Sekunde ab (17 Uhr). Damit nicht alle Uhren zugleich fragen, wartet jede vorher 0 bis 44 s.
+    function spread() as Number {
+        return System.getTimer().abs() % 45;
+    }
 
     function url(kind as Number, path as String) as String {
         gUsed[kind] = gHost;

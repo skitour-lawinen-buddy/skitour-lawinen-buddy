@@ -28,6 +28,7 @@ class SkimateField extends WatchUi.DataField {
     const MAP_MOVE_S = 3;      // so lange gehen, dann wieder die Zahl
     // Bericht vom Server (server/skimate_api.py) über das Handy; Datenfelder dürfen das ab API 5.0 im Vordergrund.
     const FETCH_RETRY_S = 120;    // nach Fehler erneut versuchen
+    const EXPIRED_S = 60;         // Bericht abgelaufen: der neue ist meist gleich da
     const FETCH_REFRESH_S = 3600; // stündlich auffrischen (Abendbericht, Zwischenausgabe)
     const AREA_REFETCH_M = 4000.0; // neu laden, sobald man so weit von der Mitte weg ist (geladen sind rund 10 km)
     // Gelände (Hangneigung) als Raster um die Position; neu holen, wenn man sich vom Rastermittelpunkt entfernt.
@@ -122,6 +123,7 @@ class SkimateField extends WatchUi.DataField {
 
     // Bericht für die Position aus dem geladenen Umkreis. Abgelaufenes gilt nie, auch ohne Empfang nicht.
     function applyArea(lat as Double, lon as Double) as Void {
+        var galt = mBulletin != null;
         mBulletin = null;
         mRefreshS = FETCH_REFRESH_S;
         if (mArea == null) {
@@ -135,7 +137,11 @@ class SkimateField extends WatchUi.DataField {
             var exp = e["exp"];
             if (exp instanceof Number && exp <= Time.now().value()) {
                 mStatus = "Bericht abgelaufen";
-                mRefreshS = FETCH_RETRY_S * 2;
+                mRefreshS = EXPIRED_S;
+                if (galt) { // gerade eben abgelaufen
+                    var t = mTick - EXPIRED_S + Net.spread();
+                    if (t > mLastTry) { mLastTry = t; }
+                }
             } else {
                 mBulletin = e;
                 mStatus = "";
@@ -146,7 +152,7 @@ class SkimateField extends WatchUi.DataField {
             mStatus = "Region nicht dabei"; // Warndienst hat (noch) nicht zugestimmt, Hangneigung läuft weiter
         } else {
             mStatus = "Noch kein Bericht";
-            mRefreshS = FETCH_RETRY_S * 2;
+            mRefreshS = FETCH_RETRY_S;
         }
     }
 
@@ -343,7 +349,7 @@ class SkimateField extends WatchUi.DataField {
         if (!mDemo && DEBUG_CASE == 0) {
             if (ll != null) {
                 applyArea(ll[0] as Double, ll[1] as Double);
-                if (!mFetching && mTick - mLastTry >= retryS(mAreaFails, FETCH_RETRY_S) && (mArea == null || mTick - mFetchedAt >= mRefreshS
+                if (!mFetching && mTick - mLastTry >= retryS(mAreaFails, mAreaFails == 0 ? EXPIRED_S : FETCH_RETRY_S) && (mArea == null || mTick - mFetchedAt >= mRefreshS
                         || Area.distance(mArea as Dictionary, ll[0] as Double, ll[1] as Double) > AREA_REFETCH_M)) {
                     fetchArea(ll);
                 }
